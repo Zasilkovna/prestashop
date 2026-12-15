@@ -1,3 +1,4 @@
+3.4.1  - Fixed: Packet status tracking cron could get stuck on a single order, process orders it should have skipped, and stop updating the rest.
 3.4.0  - Added: Option to display the consignment code in the order detail and in the bill of delivery print. The code is retrieved either immediately when the packet is submitted, or in bulk via a cron task.
        - Added: Bill of delivery print to group actions of the Packetery order grid.
        - Added: Support for the ps_emailalerts module – selected pick-up point information is now included in e-mails sent to the e-shop owner.
