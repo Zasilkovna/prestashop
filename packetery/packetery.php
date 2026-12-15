@@ -23,8 +23,6 @@ class Packetery extends CarrierModule
     // used only for mixing with carrier ids
     public const ZPOINT = 'zpoint';
     public const PP_ALL = 'pp_all';
-    public const LOCAL = 'local';
-    public const REMOTE = 'remote';
 
     private const PACKETA_SUPPORT_EMAIL = 'e-commerce.support@packeta.com';
 
@@ -1013,77 +1011,11 @@ class Packetery extends CarrierModule
     /**
      * Link js and css files
      */
-    public function hookDisplayHeader()
+    public function hookDisplayHeader(): void
     {
-        /** @var FrontController $controller */
-        $controller = $this->context->controller;
-
-        /** @var Packetery\Tools\FrontAssetPolicy $assetPolicy */
-        $assetPolicy = $this->diContainer->get(Packetery\Tools\FrontAssetPolicy::class);
-
-        if ($assetPolicy->needsStylesheet($controller->php_self, $controller->getPageName())) {
-            $this->registerFrontStylesheet();
-        }
-
-        if ($assetPolicy->needsReturnsScript($controller->getPageName())) {
-            $this->registerReturnsScript();
-        }
-
-        if (!$assetPolicy->needsCheckoutAssets($controller->php_self)) {
-            return;
-        }
-
-        $jsList = [
-            'front.js',
-            'stringifyOptions.js',
-        ];
-        $iterator = new GlobIterator(__DIR__ . '/views/js/checkout-modules/*.js', FilesystemIterator::CURRENT_AS_FILEINFO);
-        foreach ($iterator as $entry) {
-            $jsList[] = 'checkout-modules/' . $entry->getBasename();
-        }
-
-        $jsServer = self::LOCAL;
-        if (!Configuration::get('PS_JS_THEME_CACHE')) {
-            $jsServer = self::REMOTE;
-            $jsListFinal = [];
-            foreach ($jsList as $relativePath) {
-                $jsListFinal[] = $relativePath . '?v=' . $this->version;
-            }
-        } else {
-            $jsListFinal = $jsList;
-        }
-
-        $controllerWrapper = $this->diContainer->get(Packetery\Tools\ControllerWrapper::class);
-        foreach ($jsListFinal as $file) {
-            $uri = $this->_path . 'views/js/' . $file;
-            $controllerWrapper->registerJavascript(sha1($uri), $uri, ['position' => 'bottom', 'priority' => 80, 'server' => $jsServer]);
-        }
-    }
-
-    private function registerReturnsScript(): void
-    {
-        $jsServer = self::LOCAL;
-        $jsPath = $this->_path . 'views/js/return.js';
-        if (!Configuration::get('PS_JS_THEME_CACHE')) {
-            $jsPath .= '?v=' . $this->version;
-            $jsServer = self::REMOTE;
-        }
-
-        $controllerWrapper = $this->diContainer->get(Packetery\Tools\ControllerWrapper::class);
-        $controllerWrapper->registerJavascript('packetery-return', $jsPath, ['position' => 'bottom', 'priority' => 80, 'server' => $jsServer]);
-    }
-
-    private function registerFrontStylesheet(): void
-    {
-        $cssServer = self::LOCAL;
-        $cssPath = $this->_path . 'views/css/front.css';
-        if (!Configuration::get('PS_CSS_THEME_CACHE')) {
-            $cssPath .= '?v=' . $this->version;
-            $cssServer = self::REMOTE;
-        }
-
-        $controllerWrapper = $this->diContainer->get(Packetery\Tools\ControllerWrapper::class);
-        $controllerWrapper->registerStylesheet('packetery-front', $cssPath, ['server' => $cssServer, 'media' => 'all']);
+        /** @var Packetery\Hooks\DisplayHeader $handler */
+        $handler = $this->diContainer->get(Packetery\Hooks\DisplayHeader::class);
+        $handler->execute();
     }
 
     /**

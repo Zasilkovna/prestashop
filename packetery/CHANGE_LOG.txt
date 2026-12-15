@@ -1,5 +1,6 @@
 3.6.0  - Added: Customer returns via Packeta – configurable eligibility, registered and guest flows for Packeta and non-Packeta orders, and an admin returns page with an optional approval step.
        - Fixed: Packeta admin menu items now display in each installed shop language instead of the current administrator's language.
+       - Fixed: Front office styles and scripts are now loaded on shops installed in a subdirectory. With the CCC (Combine, Compress and Cache) setting enabled they were silently skipped, so the pick-up point widget did not open in the checkout.
 3.5.0  - Fixed: If customer change PP to HD before confirmation order, save and display correct information in confirmation page/e-mail/administration and allow to consign packet.
        - Updated: Modified validation and display of warnings in the module manager.
        - Fixed: Fix error during the export of Packeta order list.
