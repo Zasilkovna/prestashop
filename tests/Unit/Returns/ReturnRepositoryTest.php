@@ -121,6 +121,18 @@ class ReturnRepositoryTest extends TestCase
         $this->assertSame(3, (new ReturnRepository($dbTools))->countPending());
     }
 
+    public function testCountCreatedByOrderIdCountsCreatedReturnsOfTheOrder(): void
+    {
+        $dbTools = $this->createMock(DbTools::class);
+        $dbTools->db = new \Db();
+        $dbTools->expects($this->once())
+            ->method('getValue')
+            ->with($this->logicalAnd($this->stringContains('COUNT(*)'), $this->stringContains('`id_order` = 42'), $this->stringContains('created')))
+            ->willReturn('2');
+
+        $this->assertSame(2, (new ReturnRepository($dbTools))->countCreatedByOrderId(42));
+    }
+
     public function testCountPendingReturnsZeroWhenNoPendingReturns(): void
     {
         $dbTools = $this->createStub(DbTools::class);
@@ -170,6 +182,19 @@ class ReturnRepositoryTest extends TestCase
 
         $this->assertSame('2026-07-09 11:59:58', $data['consent_at']);
         $this->assertSame('sk', $data['consent_language']);
+    }
+
+    public function testInsertReturnsTheIdOfTheInsertedReturn(): void
+    {
+        $dbTools = $this->createStub(DbTools::class);
+        $dbTools->db = new \Db();
+        $dbTools->method('insert')->willReturn(true);
+        $dbTools->method('getLastInsertId')->willReturn(9);
+
+        $repository = new ReturnRepository($dbTools);
+
+        $this->assertSame(9, $repository->insert(42, 'C1', 'pw', ReturnEntity::STATUS_CREATED, ReturnEntity::SOURCE_ADMIN));
+        $this->assertSame(9, $repository->insertPending(42, ReturnEntity::SOURCE_CUSTOMER));
     }
 
     /**

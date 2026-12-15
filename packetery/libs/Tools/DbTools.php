@@ -133,6 +133,11 @@ class DbTools
         return array_shift($result);
     }
 
+    public function getLastInsertId(): int
+    {
+        return (int) $this->db->Insert_ID();
+    }
+
     /**
      * @param string $sql
      * @param bool $useCache

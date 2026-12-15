@@ -22,8 +22,8 @@ class ReturnOrderContextFactoryTest extends TestCase
             [1, 3],
             7,
             [
-                ['value' => 100.0, 'weight' => 1.5, 'quantity' => 2, 'categoryIds' => [2, 4], 'virtual' => false],
-                ['value' => 0.0, 'weight' => 0.0, 'quantity' => 1, 'categoryIds' => [], 'virtual' => true],
+                ['orderDetailId' => 11, 'name' => 'Mug - Size: L', 'value' => 100.0, 'weight' => 1.5, 'quantity' => 2, 'categoryIds' => [2, 4], 'virtual' => false],
+                ['orderDetailId' => 12, 'name' => 'E-book', 'value' => 0.0, 'weight' => 0.0, 'quantity' => 1, 'categoryIds' => [], 'virtual' => true],
             ]
         );
 
@@ -35,6 +35,8 @@ class ReturnOrderContextFactoryTest extends TestCase
 
         $items = $context->getItems();
         $this->assertCount(2, $items);
+        $this->assertSame(11, $items[0]->getOrderDetailId());
+        $this->assertSame('Mug - Size: L', $items[0]->getName());
         $this->assertSame(100.0, $items[0]->getValue());
         $this->assertSame(1.5, $items[0]->getWeight());
         $this->assertSame(2, $items[0]->getQuantity());

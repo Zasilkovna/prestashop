@@ -28,6 +28,8 @@ class Order
     private $totalPaid = 0.0;
     /** @var bool */
     private $delivered = false;
+    /** @var array<int, array<string, mixed>> */
+    private $products = [];
 
     public function __construct($orderId = null)
     {
@@ -42,6 +44,7 @@ class Order
         $this->customer = $data['customer'] ?? null;
         $this->totalPaid = $data['total_paid'] ?? 0.0;
         $this->delivered = $data['delivered'] ?? false;
+        $this->products = $data['products'] ?? [];
     }
 
     /**
@@ -65,6 +68,14 @@ class Order
     public function getTotalPaid(): float
     {
         return (float) $this->totalPaid;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function getProducts(): array
+    {
+        return $this->products;
     }
 
     public function hasBeenDelivered(): bool

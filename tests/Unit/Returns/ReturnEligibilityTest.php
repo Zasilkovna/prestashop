@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Packetery\Tests\Unit\Returns;
 
 use Packetery\Returns\ReturnEligibility;
+use Packetery\Returns\ReturnItemOption;
 use Packetery\Returns\ReturnOrderContext;
 use Packetery\Returns\ReturnOrderItem;
 use Packetery\Returns\ReturnSettings;
@@ -92,14 +93,29 @@ class ReturnEligibilityTest extends TestCase
                 self::context(carrierReference: 5),
                 false,
             ],
-            'not returnable: order contains an excluded-category item' => [
+            'returnable: an excluded-category item does not block the other items' => [
                 self::settings(excludedCategoryIds: [77]),
                 self::context(items: [self::item(categoryIds: [10]), self::item(categoryIds: [77])]),
+                true,
+            ],
+            'not returnable: every item is in an excluded category' => [
+                self::settings(excludedCategoryIds: [77]),
+                self::context(items: [self::item(categoryIds: [77]), self::item(categoryIds: [10, 77])]),
                 false,
             ],
-            'not returnable: order contains a virtual item and virtual excluded' => [
+            'returnable: a virtual item does not block the other items' => [
                 self::settings(excludeVirtual: true),
                 self::context(items: [self::item(), self::item(virtual: true)]),
+                true,
+            ],
+            'not returnable: only virtual items and virtual excluded' => [
+                self::settings(excludeVirtual: true),
+                self::context(items: [self::item(virtual: true)]),
+                false,
+            ],
+            'not returnable: order without items' => [
+                self::settings(),
+                self::context(items: []),
                 false,
             ],
             'returnable: virtual item present but virtual not excluded' => [
@@ -107,24 +123,108 @@ class ReturnEligibilityTest extends TestCase
                 self::context(items: [self::item(virtual: true)]),
                 true,
             ],
-            'not returnable: order total value over the cap (quantity counts)' => [
-                self::settings(maxItemValue: 100.0),
-                self::context(items: [self::item(value: 40.0, quantity: 3)]), // 120 > 100
-                false,
-            ],
-            'returnable: order total value within the cap across lines and quantities' => [
-                self::settings(maxItemValue: 100.0),
-                self::context(items: [
-                    self::item(value: 20.0, quantity: 2), // 40
-                    self::item(value: 25.0, quantity: 2), // 50
-                ]), // total 90 <= 100
+            'returnable: the caps do not apply to the order total' => [
+                self::settings(maxItemValue: 100.0, maxItemWeight: 5.0),
+                self::context(items: [self::item(value: 40.0, weight: 2.0, quantity: 3)]), // 120 > 100, 6 > 5
                 true,
             ],
-            'not returnable: order total weight over the cap (quantity counts)' => [
-                self::settings(maxItemWeight: 5.0),
-                self::context(items: [self::item(weight: 2.0, quantity: 3)]), // 6 > 5
+            'not returnable: a single unit of every item exceeds the value cap' => [
+                self::settings(maxItemValue: 100.0),
+                self::context(items: [self::item(value: 120.0)]),
                 false,
             ],
+            'not returnable: a single unit of every item exceeds the weight cap' => [
+                self::settings(maxItemWeight: 5.0),
+                self::context(items: [self::item(weight: 6.0)]),
+                false,
+            ],
+            'returnable: an item over the cap does not block an item within it' => [
+                self::settings(maxItemValue: 100.0),
+                self::context(items: [self::item(value: 120.0), self::item(value: 50.0)]),
+                true,
+            ],
+        ];
+    }
+
+    #[DataProvider('wholeOrderProvider')]
+    public function testEvaluateWholeOrder(ReturnSettings $settings, ReturnOrderContext $context, bool $expectedReturnable): void
+    {
+        $this->assertSame($expectedReturnable, (new ReturnEligibility())->evaluateWholeOrder($settings, $context));
+    }
+
+    /**
+     * @return array<string, array{ReturnSettings, ReturnOrderContext, bool}>
+     */
+    public static function wholeOrderProvider(): array
+    {
+        return [
+            'returnable: everything within limits' => [
+                self::settings(maxItemValue: 100.0, maxItemWeight: 5.0),
+                self::context(items: [self::item(value: 40.0, weight: 2.0, quantity: 2)]),
+                true,
+            ],
+            'not returnable: service disabled' => [
+                self::settings(enabled: false),
+                self::context(),
+                false,
+            ],
+            'not returnable: order-level gate fails' => [
+                self::settings(),
+                self::context(deliveryCountryIso: 'DE'),
+                false,
+            ],
+            'not returnable: one item is in an excluded category' => [
+                self::settings(excludedCategoryIds: [77]),
+                self::context(items: [self::item(categoryIds: [10]), self::item(categoryIds: [77])]),
+                false,
+            ],
+            'not returnable: one item is virtual and virtual excluded' => [
+                self::settings(excludeVirtual: true),
+                self::context(items: [self::item(), self::item(virtual: true)]),
+                false,
+            ],
+            'not returnable: the order total exceeds the value cap' => [
+                self::settings(maxItemValue: 100.0),
+                self::context(items: [self::item(value: 40.0, quantity: 3)]), // 120
+                false,
+            ],
+            'not returnable: the order total exceeds the weight cap' => [
+                self::settings(maxItemWeight: 5.0),
+                self::context(items: [self::item(weight: 2.0, quantity: 3)]), // 6
+                false,
+            ],
+        ];
+    }
+
+    /**
+     * @param array<int, int> $selection
+     */
+    #[DataProvider('selectionCapsProvider')]
+    public function testIsSelectionWithinCaps(?float $maxValue, ?float $maxWeight, array $selection, bool $expectedWithin): void
+    {
+        $options = [
+            new ReturnItemOption(11, 'Mug', 3, 3, 0, 40.0, 2.0),
+            new ReturnItemOption(12, 'Plate', 1, 1, 0, 25.0, 1.0),
+        ];
+
+        $this->assertSame(
+            $expectedWithin,
+            (new ReturnEligibility())->isSelectionWithinCaps(self::settings(maxItemValue: $maxValue, maxItemWeight: $maxWeight), $options, $selection)
+        );
+    }
+
+    /**
+     * @return array<string, array{float|null, float|null, array<int, int>, bool}>
+     */
+    public static function selectionCapsProvider(): array
+    {
+        return [
+            'no caps' => [null, null, [11 => 3, 12 => 1], true],
+            'value within the cap' => [100.0, null, [11 => 1, 12 => 1], true], // 65
+            'value exactly at the cap' => [105.0, null, [11 => 2, 12 => 1], true], // 105
+            'value over the cap (quantity counts)' => [100.0, null, [11 => 3], false], // 120
+            'weight within the cap' => [null, 5.0, [11 => 2, 12 => 1], true], // 5
+            'weight over the cap' => [null, 5.0, [11 => 3], false], // 6
         ];
     }
 
@@ -178,12 +278,14 @@ class ReturnEligibilityTest extends TestCase
     }
 
     private static function item(
+        int $orderDetailId = 1,
+        string $name = 'Mug',
         float $value = 20.0,
         float $weight = 1.0,
         int $quantity = 1,
         array $categoryIds = [10],
         bool $virtual = false
     ): ReturnOrderItem {
-        return new ReturnOrderItem($value, $weight, $quantity, $categoryIds, $virtual);
+        return new ReturnOrderItem($orderDetailId, $name, $value, $weight, $quantity, $categoryIds, $virtual);
     }
 }

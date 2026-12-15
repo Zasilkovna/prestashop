@@ -23,15 +23,16 @@ class ReturnOrderContextFactory
     /**
      * @throws \PrestaShopException
      */
-    public function create(int $orderId): ReturnOrderContext
+    public function create(\Order $psOrder): ReturnOrderContext
     {
-        $psOrder = new \Order($orderId);
         $customer = new \Customer((int) $psOrder->id_customer);
 
         $items = [];
         foreach ($psOrder->getProducts() as $product) {
             $productId = (int) $product['product_id'];
             $items[] = [
+                'orderDetailId' => (int) $product['id_order_detail'],
+                'name' => (string) $product['product_name'],
                 'value' => (float) $product['unit_price_tax_incl'],
                 'weight' => (float) $product['product_weight'],
                 'quantity' => (int) $product['product_quantity'],
@@ -51,7 +52,7 @@ class ReturnOrderContextFactory
     }
 
     /**
-     * @param array<int, array{value: float, weight: float, quantity: int, categoryIds: int[], virtual: bool}> $items
+     * @param array<int, array{orderDetailId: int, name: string, value: float, weight: float, quantity: int, categoryIds: int[], virtual: bool}> $items
      * @param int[] $customerGroupIds
      */
     public function buildContext(
@@ -65,6 +66,8 @@ class ReturnOrderContextFactory
         $orderItems = [];
         foreach ($items as $item) {
             $orderItems[] = new ReturnOrderItem(
+                $item['orderDetailId'],
+                $item['name'],
                 $item['value'],
                 $item['weight'],
                 $item['quantity'],

@@ -9,6 +9,7 @@ declare(strict_types=1);
 use Packetery\ApiCarrier\ApiCarrierRepository;
 use Packetery\Carrier\CarrierRepository;
 use Packetery\Module\Installer;
+use Packetery\Returns\ReturnItemRepository;
 use Packetery\Returns\ReturnRepository;
 use Packetery\Tools\DbTools;
 
@@ -27,6 +28,8 @@ function upgrade_module_3_5_0(Packetery $module): bool
     $dbTools = $module->diContainer->get(DbTools::class);
     /** @var ReturnRepository $returnRepository */
     $returnRepository = $module->diContainer->get(ReturnRepository::class);
+    /** @var ReturnItemRepository $returnItemRepository */
+    $returnItemRepository = $module->diContainer->get(ReturnItemRepository::class);
     /** @var Installer $installer */
     $installer = $module->diContainer->get(Installer::class);
     $installer->setModule($module);
@@ -44,6 +47,7 @@ function upgrade_module_3_5_0(Packetery $module): bool
         WHERE UPPER(pc.country) NOT IN (' . $countriesList . ')
         AND pad.address_validation IS NOT NULL';
     $sql[] = $returnRepository->getCreateTableSql();
+    $sql[] = $returnItemRepository->getCreateTableSql();
 
     $executeResult = $dbTools->executeQueries(
         $sql,

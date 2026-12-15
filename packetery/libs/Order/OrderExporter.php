@@ -226,11 +226,7 @@ class OrderExporter
         $exportCurrency = $orderCurrency->iso_code;
         $totalPrice = $priceConversionParameters->getTotalPrice();
 
-        if (
-            $packeteryCurrency !== null
-            && $orderCurrency->iso_code !== $packeteryCurrency
-            && (bool) ConfigHelper::get(ConfigHelper::KEY_USE_PS_CURRENCY_CONVERSION) === true
-        ) {
+        if ($this->convertsToPacketeryCurrency($orderCurrency, $packeteryCurrency)) {
             $exportCurrency = $packeteryCurrency;
             if ($packeteryOrder['price_total'] === null) {
                 $paymentRepository = $this->module->diContainer->get(PaymentRepository::class);
@@ -243,5 +239,35 @@ class OrderExporter
         }
 
         return [$exportCurrency, $totalPrice];
+    }
+
+    /**
+     * Value of a part of the order (e.g. the returned items), in the currency the packet is exported in.
+     *
+     * @param array<string, mixed> $packeteryOrder data from database
+     *
+     * @return array{0: string, 1: float|null} value is null when the exchange rate is missing
+     */
+    public function findCurrencyAndValue(\Order $order, array $packeteryOrder, float $value): array
+    {
+        $orderCurrency = new \Currency($order->id_currency);
+        $packeteryCurrency = $packeteryOrder['currency_branch'];
+        if (!$this->convertsToPacketeryCurrency($orderCurrency, $packeteryCurrency)) {
+            return [$orderCurrency->iso_code, $value];
+        }
+
+        $paymentRepository = $this->module->diContainer->get(PaymentRepository::class);
+
+        return [$packeteryCurrency, $paymentRepository->getRateTotal($orderCurrency->iso_code, $packeteryCurrency, $value)];
+    }
+
+    /**
+     * @param string|null $packeteryCurrency
+     */
+    private function convertsToPacketeryCurrency(\Currency $orderCurrency, $packeteryCurrency): bool
+    {
+        return $packeteryCurrency !== null
+            && $orderCurrency->iso_code !== $packeteryCurrency
+            && (bool) ConfigHelper::get(ConfigHelper::KEY_USE_PS_CURRENCY_CONVERSION) === true;
     }
 }

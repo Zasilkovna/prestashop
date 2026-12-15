@@ -45,11 +45,14 @@ class ClaimRequestFactory
      * Reads the order objects and delegates validation and mapping to buildValidatedRequest.
      * The customer return form may override the contact: a non-null $emailOverride
      * / $phoneOverride replaces the order's e-mail / phone, otherwise the order address is used.
+     * With $items the claim value is the value of the returned items only, otherwise of the whole order.
+     *
+     * @param array<int, int>|null $items returned quantities keyed by id_order_detail (null = whole order)
      *
      * @throws ClaimRequestException
      * @throws \Packetery\Exceptions\DatabaseException
      */
-    public function create(int $orderId, ?string $emailOverride = null, ?string $phoneOverride = null): CreateClaimRequest
+    public function create(int $orderId, ?string $emailOverride = null, ?string $phoneOverride = null, ?array $items = null): CreateClaimRequest
     {
         $psOrder = new \Order($orderId);
         if (!\Validate::isLoadedObject($psOrder)) {
@@ -66,14 +69,17 @@ class ClaimRequestFactory
         $customer = $psOrder->getCustomer();
 
         $packeteryOrder = $this->orderRepository->getOrderWithCountry($orderId);
+        $itemsValue = $items !== null ? $this->calculateItemsValue($psOrder->getProducts(), $items) : null;
         if (is_array($packeteryOrder)) {
             // The value is null when the exchange rate for the order currency cannot be resolved
-            [$currency, $value] = $this->orderExporter->findCurrencyAndTotalValue($psOrder, $packeteryOrder);
+            [$currency, $value] = $itemsValue !== null
+                ? $this->orderExporter->findCurrencyAndValue($psOrder, $packeteryOrder, $itemsValue)
+                : $this->orderExporter->findCurrencyAndTotalValue($psOrder, $packeteryOrder);
             $consignCountry = (string) ($packeteryOrder['ps_country'] ?? '');
         } else {
             // non-Packeta order: the return still goes via Packeta, so build it from the PrestaShop order
             $currency = $this->orderCurrencyIso($psOrder);
-            $value = (float) $psOrder->getTotalPaid();
+            $value = $itemsValue ?? (float) $psOrder->getTotalPaid();
             $consignCountry = (string) AddressTools::getDeliveryCountryIso($psOrder);
         }
 
@@ -96,6 +102,32 @@ class ClaimRequestFactory
             $phone,
             $consignCountry
         );
+    }
+
+    /**
+     * Unit price including tax (product discounts applied, no cart rules or shipping) times the returned quantity.
+     *
+     * @param array<int, array<string, mixed>> $orderProducts rows of \Order::getProducts()
+     * @param array<int, int> $items returned quantities keyed by id_order_detail
+     *
+     * @throws ClaimRequestException
+     */
+    public function calculateItemsValue(array $orderProducts, array $items): float
+    {
+        $unitPrices = [];
+        foreach ($orderProducts as $product) {
+            $unitPrices[(int) $product['id_order_detail']] = (float) $product['unit_price_tax_incl'];
+        }
+
+        $value = 0.0;
+        foreach ($items as $orderDetailId => $quantity) {
+            if (!isset($unitPrices[$orderDetailId])) {
+                throw new ClaimRequestException(ClaimFault::VALUE_UNRESOLVED, "Returned item {$orderDetailId} is not in the order.");
+            }
+            $value += $unitPrices[$orderDetailId] * $quantity;
+        }
+
+        return $value;
     }
 
     private function orderCurrencyIso(\Order $psOrder): ?string

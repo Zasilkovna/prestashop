@@ -6,11 +6,13 @@
 * @copyright 2015-2026 Packeta s.r.o.
 * @license   http://opensource.org/licenses/afl-3.0.php  Academic Free License (AFL 3.0)
 *}
+<div class="packetery-return-history-section">
 <h4>{l s='Your returns' mod='packetery'}</h4>
 <table class="table packetery-return-history">
     <thead>
         <tr>
             <th>{l s='Created' mod='packetery'}</th>
+            <th>{l s='Goods' mod='packetery'}</th>
             <th>{l s='Status' mod='packetery'}</th>
             <th>{l s='Return number' mod='packetery'}</th>
             <th>{l s='Consignment code' mod='packetery'}</th>
@@ -20,6 +22,7 @@
         {foreach from=$history item=historyItem}
             <tr>
                 <td>{$historyItem.dateAdd|date_format:'%Y-%m-%d'|escape:'htmlall':'UTF-8'}</td>
+                <td>{include file="module:packetery/views/templates/hook/_returnItemsList.tpl" items=$historyItem.items}</td>
                 <td>{include file="module:packetery/views/templates/hook/_returnStatusLabel.tpl" status=$historyItem.status}</td>
                 <td>
                     {if $historyItem.trackingUrl}
@@ -33,3 +36,4 @@
         {/foreach}
     </tbody>
 </table>
+</div>

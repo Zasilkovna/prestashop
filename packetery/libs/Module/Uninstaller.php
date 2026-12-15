@@ -14,6 +14,7 @@ if (!defined('_PS_VERSION_')) {
 use Packetery;
 use Packetery\Log\LogRepository;
 use Packetery\PacketTracking\PacketTrackingRepository;
+use Packetery\Returns\ReturnItemRepository;
 use Packetery\Returns\ReturnRepository;
 use Packetery\Tools\ConfigHelper;
 use Packetery\Tools\DbTools;
@@ -128,6 +129,9 @@ class Uninstaller
 
         $returnRepository = $this->module->diContainer->get(ReturnRepository::class);
         $sql[] = $returnRepository->getDropTableSql();
+
+        $returnItemRepository = $this->module->diContainer->get(ReturnItemRepository::class);
+        $sql[] = $returnItemRepository->getDropTableSql();
 
         if (!$this->dbTools->executeQueries($sql, $this->getExceptionRaisedText())) {
             return false;

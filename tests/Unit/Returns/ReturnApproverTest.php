@@ -14,6 +14,7 @@ use Packetery\Order\ClaimFault;
 use Packetery\Response\CreateClaimResponse;
 use Packetery\Returns\ReturnApprover;
 use Packetery\Returns\ReturnEntity;
+use Packetery\Returns\ReturnItemRepository;
 use Packetery\Returns\ReturnRepository;
 use PHPUnit\Framework\TestCase;
 
@@ -37,7 +38,7 @@ class ReturnApproverTest extends TestCase
             ->with(self::RETURN_ID, self::CLAIM_ID, self::CLAIM_PASSWORD)
             ->willReturn(true);
 
-        $result = (new ReturnApprover($apiSender, $returnRepository))->approve(self::RETURN_ID);
+        $result = (new ReturnApprover($apiSender, $returnRepository, $this->createStub(ReturnItemRepository::class)))->approve(self::RETURN_ID);
 
         $this->assertTrue($result->isCreated());
     }
@@ -60,14 +61,37 @@ class ReturnApproverTest extends TestCase
         $apiSender
             ->expects($this->once())
             ->method('send')
-            ->with(self::ORDER_ID, 'stored@example.com', '605111222')
+            ->with(self::ORDER_ID, 'stored@example.com', '605111222', null)
             ->willReturn($this->successResponse());
 
         $returnRepository = $this->createStub(ReturnRepository::class);
         $returnRepository->method('getById')->willReturn($return);
         $returnRepository->method('setClaimApproved')->willReturn(true);
 
-        $result = (new ReturnApprover($apiSender, $returnRepository))->approve(self::RETURN_ID);
+        $result = (new ReturnApprover($apiSender, $returnRepository, $this->createStub(ReturnItemRepository::class)))->approve(self::RETURN_ID);
+
+        $this->assertTrue($result->isCreated());
+    }
+
+    public function testApproveSendsOnlyTheItemsStoredOnThePendingReturn(): void
+    {
+        $items = [101 => 2];
+
+        $apiSender = $this->createMock(ClaimApiSender::class);
+        $apiSender
+            ->expects($this->once())
+            ->method('send')
+            ->with(self::ORDER_ID, null, null, $items)
+            ->willReturn($this->successResponse());
+
+        $returnRepository = $this->createStub(ReturnRepository::class);
+        $returnRepository->method('getById')->willReturn($this->pendingReturn());
+        $returnRepository->method('setClaimApproved')->willReturn(true);
+
+        $returnItemRepository = $this->createMock(ReturnItemRepository::class);
+        $returnItemRepository->expects($this->once())->method('getQuantitiesByReturnId')->with(self::RETURN_ID)->willReturn($items);
+
+        $result = (new ReturnApprover($apiSender, $returnRepository, $returnItemRepository))->approve(self::RETURN_ID);
 
         $this->assertTrue($result->isCreated());
     }
@@ -82,7 +106,7 @@ class ReturnApproverTest extends TestCase
             new ReturnEntity(self::RETURN_ID, self::ORDER_ID, self::CLAIM_ID, ReturnEntity::STATUS_CREATED, ReturnEntity::SOURCE_CUSTOMER, '2026-07-10 09:00:00')
         );
 
-        $result = (new ReturnApprover($apiSender, $returnRepository))->approve(self::RETURN_ID);
+        $result = (new ReturnApprover($apiSender, $returnRepository, $this->createStub(ReturnItemRepository::class)))->approve(self::RETURN_ID);
 
         $this->assertTrue($result->isError());
         $this->assertNull($result->getResponse());
@@ -101,7 +125,7 @@ class ReturnApproverTest extends TestCase
         $returnRepository->method('getById')->willReturn($this->pendingReturn());
         $returnRepository->expects($this->never())->method('setClaimApproved');
 
-        $result = (new ReturnApprover($apiSender, $returnRepository))->approve(self::RETURN_ID);
+        $result = (new ReturnApprover($apiSender, $returnRepository, $this->createStub(ReturnItemRepository::class)))->approve(self::RETURN_ID);
 
         $this->assertTrue($result->isError());
         $this->assertNotNull($result->getResponse());
@@ -117,7 +141,7 @@ class ReturnApproverTest extends TestCase
         $returnRepository->method('getById')->willReturn($this->pendingReturn());
         $returnRepository->method('setClaimApproved')->willThrowException(new DatabaseException('write failed'));
 
-        $result = (new ReturnApprover($apiSender, $returnRepository))->approve(self::RETURN_ID);
+        $result = (new ReturnApprover($apiSender, $returnRepository, $this->createStub(ReturnItemRepository::class)))->approve(self::RETURN_ID);
 
         $this->assertTrue($result->isError());
         $this->assertNotNull($result->getResponse());
@@ -137,7 +161,7 @@ class ReturnApproverTest extends TestCase
             ->with(self::RETURN_ID, ReturnEntity::STATUS_REJECTED)
             ->willReturn(true);
 
-        $this->assertTrue((new ReturnApprover($apiSender, $returnRepository))->reject(self::RETURN_ID));
+        $this->assertTrue((new ReturnApprover($apiSender, $returnRepository, $this->createStub(ReturnItemRepository::class)))->reject(self::RETURN_ID));
     }
 
     public function testRejectOnNonPendingReturnDoesNothing(): void
@@ -146,7 +170,7 @@ class ReturnApproverTest extends TestCase
         $returnRepository->method('getById')->willReturn(null);
         $returnRepository->expects($this->never())->method('updateStatus');
 
-        $this->assertFalse((new ReturnApprover($this->createStub(ClaimApiSender::class), $returnRepository))->reject(self::RETURN_ID));
+        $this->assertFalse((new ReturnApprover($this->createStub(ClaimApiSender::class), $returnRepository, $this->createStub(ReturnItemRepository::class)))->reject(self::RETURN_ID));
     }
 
     private function pendingReturn(): ReturnEntity

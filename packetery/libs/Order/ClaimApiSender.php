@@ -46,11 +46,12 @@ class ClaimApiSender
     /**
      * @param string|null $email contact override from the customer return form (null = use the order)
      * @param string|null $phone contact override from the customer return form (null = use the order)
+     * @param array<int, int>|null $items returned quantities keyed by id_order_detail (null = whole order)
      */
-    public function send(int $orderId, ?string $email = null, ?string $phone = null): CreateClaimResponse
+    public function send(int $orderId, ?string $email = null, ?string $phone = null, ?array $items = null): CreateClaimResponse
     {
         try {
-            $request = $this->requestFactory->create($orderId, $email, $phone);
+            $request = $this->requestFactory->create($orderId, $email, $phone, $items);
         } catch (ClaimRequestException $exception) {
             // pre-API validation: the call never reached the API, so this is not an API-log event
             return $this->buildFaultResponse($exception->getFaultCode(), $exception->getMessage());

@@ -31,35 +31,67 @@ class ReturnCreationGate
     private $returnOrderContextFactory;
     /** @var ReturnEligibility */
     private $returnEligibility;
+    /** @var ReturnItemOptionsProvider */
+    private $itemOptionsProvider;
 
     public function __construct(
         ReturnSettingsFactory $returnSettingsFactory,
         ReturnOrderContextFactory $returnOrderContextFactory,
-        ReturnEligibility $returnEligibility
+        ReturnEligibility $returnEligibility,
+        ReturnItemOptionsProvider $itemOptionsProvider
     ) {
         $this->returnSettingsFactory = $returnSettingsFactory;
         $this->returnOrderContextFactory = $returnOrderContextFactory;
         $this->returnEligibility = $returnEligibility;
+        $this->itemOptionsProvider = $itemOptionsProvider;
+    }
+
+    /**
+     * Whether the e-shop may create a return of the whole order.
+     *
+     * @throws \PrestaShopException
+     */
+    public function canCreateWholeOrder(int $orderId): bool
+    {
+        $context = $this->createContext($orderId);
+
+        return $context !== null && $this->returnEligibility->evaluateWholeOrder($this->returnSettingsFactory->fromConfig(), $context);
+    }
+
+    /**
+     * Order lines offered to the customer, none when the customer cannot return the order.
+     *
+     * @return ReturnItemOption[]
+     *
+     * @throws \PrestaShopException
+     * @throws \Packetery\Exceptions\DatabaseException
+     */
+    public function getCustomerItemOptions(int $orderId): array
+    {
+        $context = $this->createContext($orderId);
+        if ($context === null) {
+            return [];
+        }
+
+        $settings = $this->returnSettingsFactory->fromConfig();
+        if (!$this->returnEligibility->evaluate($settings, $context)) {
+            return [];
+        }
+
+        return $this->itemOptionsProvider->getOptions($orderId, $settings, $context);
     }
 
     /**
      * @throws \PrestaShopException
      */
-    public function canCreate(int $orderId): bool
+    private function createContext(int $orderId): ?ReturnOrderContext
     {
         $psOrder = new \Order($orderId);
-        if (!\Validate::isLoadedObject($psOrder)) {
-            return false;
+        if (!\Validate::isLoadedObject($psOrder) || !$this->isDeliveredReturnable($psOrder)) {
+            return null;
         }
 
-        if (!$this->isDeliveredReturnable($psOrder)) {
-            return false;
-        }
-
-        $settings = $this->returnSettingsFactory->fromConfig();
-        $context = $this->returnOrderContextFactory->create($orderId);
-
-        return $this->returnEligibility->evaluate($settings, $context);
+        return $this->returnOrderContextFactory->create($psOrder);
     }
 
     /**

@@ -39,6 +39,7 @@ class PacketeryOrderGridController extends ModuleAdminController
     public const ACTION_BULK_COLLECTION_PRINT = 'bulkCollectionPrint';
     public const ACTION_CREATE_CLAIM = 'createClaim';
     public const ACTION_CANCEL_CLAIM = 'cancelClaim';
+    private const ACTION_RETURNS_IN_ORDER_DETAIL = 'returnsInOrderDetail';
 
     /**
      * Filter key of the "Tracking number" search box; the actual filtering happens in processFilter().
@@ -573,6 +574,7 @@ class PacketeryOrderGridController extends ModuleAdminController
         if (
             !$this->isOrderInShopContext($orderId)
             || $activeReturn === null
+            || $this->hasMultipleCreatedReturns($orderId)
             || !$claimEligibility->canCancelClaim($existingClaimId)
         ) {
             // server-side gate: the icon is hidden in this state, so this is a forged/stale call
@@ -1128,6 +1130,18 @@ class PacketeryOrderGridController extends ModuleAdminController
     {
         $module = $this->getModule();
 
+        // the row actions handle a single return; several are managed one by one in the order detail
+        if ($this->hasMultipleCreatedReturns($orderId)) {
+            return [
+                self::ACTION_RETURNS_IN_ORDER_DETAIL => $this->renderLink(
+                    $this->getModule()->getAdminLink('AdminOrders', ['id_order' => $orderId, 'vieworder' => true]),
+                    $this->module->l('The order has more returns. Manage them in the order detail.', 'packeteryordergridcontroller'),
+                    'icon-reply',
+                    'btn btn-sm label-tooltip text-muted'
+                ),
+            ];
+        }
+
         /** @var ClaimEligibility $claimEligibility */
         $claimEligibility = $module->diContainer->get(ClaimEligibility::class);
         /** @var ReturnRepository $returnRepository */
@@ -1190,6 +1204,11 @@ class PacketeryOrderGridController extends ModuleAdminController
     ): string {
         $href = $this->getModule()->getAdminLink('PacketeryOrderGrid', ['id_order' => $orderId, 'action' => $action]);
 
+        return $this->renderLink($href, $title, $iconClass, 'btn btn-sm label-tooltip', $confirmMessage);
+    }
+
+    private function renderLink(string $href, string $title, string $iconClass, string $class, string $confirmMessage = ''): string
+    {
         $smarty = $this->getModule()->getContext()->smarty;
         $template = $smarty->createTemplate(
             __DIR__ . '/../../views/templates/admin/grid/link.tpl',
@@ -1197,12 +1216,20 @@ class PacketeryOrderGridController extends ModuleAdminController
                 'linkUrl' => $href,
                 'title' => $title,
                 'icon' => $iconClass,
-                'class' => 'btn btn-sm label-tooltip',
+                'class' => $class,
                 'confirmMessage' => $confirmMessage,
             ]
         );
 
         return $template->fetch();
+    }
+
+    private function hasMultipleCreatedReturns(int $orderId): bool
+    {
+        /** @var ReturnRepository $returnRepository */
+        $returnRepository = $this->getModule()->diContainer->get(ReturnRepository::class);
+
+        return $returnRepository->countCreatedByOrderId($orderId) > 1;
     }
 
     /**

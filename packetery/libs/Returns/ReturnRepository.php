@@ -29,6 +29,8 @@ class ReturnRepository
     }
 
     /**
+     * @return int id of the inserted return
+     *
      * @throws DatabaseException
      */
     public function insert(
@@ -39,8 +41,8 @@ class ReturnRepository
         string $source,
         ?string $consentGivenAt = null,
         ?string $consentLanguage = null
-    ): bool {
-        return $this->dbTools->insert(
+    ): int {
+        $this->dbTools->insert(
             self::$tableName,
             array_merge(
                 [
@@ -57,6 +59,8 @@ class ReturnRepository
             ),
             true // store a missing claim password as SQL NULL, not ''
         );
+
+        return $this->dbTools->getLastInsertId();
     }
 
     /**
@@ -64,6 +68,8 @@ class ReturnRepository
      * carries no claim id/password. The contact the customer entered in the form is stored so
      * approval can build the claim from it. Approval later fills the claim id/password
      * via setClaimApproved().
+     *
+     * @return int id of the inserted return
      *
      * @throws DatabaseException
      */
@@ -74,8 +80,8 @@ class ReturnRepository
         ?string $phone = null,
         ?string $consentGivenAt = null,
         ?string $consentLanguage = null
-    ): bool {
-        return $this->dbTools->insert(
+    ): int {
+        $this->dbTools->insert(
             self::$tableName,
             array_merge(
                 [
@@ -92,6 +98,8 @@ class ReturnRepository
             ),
             true // store the empty claim id/password/contact as SQL NULL, not ''
         );
+
+        return $this->dbTools->getLastInsertId();
     }
 
     /**
@@ -169,6 +177,20 @@ class ReturnRepository
     }
 
     /**
+     * @throws DatabaseException
+     */
+    public function countCreatedByOrderId(int $idOrder): int
+    {
+        $count = $this->dbTools->getValue('
+            SELECT COUNT(*)
+            FROM `' . _DB_PREFIX_ . self::$tableName . '`
+            WHERE `id_order` = ' . $idOrder . '
+              AND `status` = "' . $this->dbTools->db->escape(ReturnEntity::STATUS_CREATED) . '"');
+
+        return (int) $count;
+    }
+
+    /**
      * @return ReturnEntity[]
      *
      * @throws DatabaseException
@@ -201,27 +223,6 @@ class ReturnRepository
             FROM `' . _DB_PREFIX_ . self::$tableName . '`
             WHERE `id_order` = ' . $idOrder . '
               AND `status` = "' . $this->dbTools->db->escape(ReturnEntity::STATUS_CREATED) . '"
-            ORDER BY `id_return` DESC');
-
-        if (!is_array($row) || $row === []) {
-            return null;
-        }
-
-        return ReturnEntity::fromDbRow($row);
-    }
-
-    /**
-     * Latest return of an order that is waiting for e-shop approval, or null when there is none.
-     *
-     * @throws DatabaseException
-     */
-    public function getPendingByOrderId(int $idOrder): ?ReturnEntity
-    {
-        $row = $this->dbTools->getRow('
-            SELECT `id_return`, `id_order`, `claim_id`, `claim_password`, `status`, `source`, `date_add`, `email`, `phone`
-            FROM `' . _DB_PREFIX_ . self::$tableName . '`
-            WHERE `id_order` = ' . $idOrder . '
-              AND `status` = "' . $this->dbTools->db->escape(ReturnEntity::STATUS_PENDING) . '"
             ORDER BY `id_return` DESC');
 
         if (!is_array($row) || $row === []) {
