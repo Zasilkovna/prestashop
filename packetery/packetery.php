@@ -73,7 +73,7 @@ class Packetery extends CarrierModule
         // It is not possible to use self::MODULE_SLUG because the PS validator cannot correctly identify the module name.
         $this->name = 'packetery';
         $this->tab = 'shipping_logistics';
-        $this->version = '3.4.0';
+        $this->version = '3.4.1';
         $this->author = 'Packeta s.r.o.';
         $this->need_instance = 0;
         $this->is_configurable = 1;
