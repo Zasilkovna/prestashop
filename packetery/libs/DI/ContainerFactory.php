@@ -17,6 +17,11 @@ class ContainerFactory
     {
         $container = new Container();
 
+        // resolved by reflection, the module would be constructed again, bootstrap and database queries included
+        $container->register(\Packetery::class, function () use ($module) {
+            return $module;
+        });
+
         $container->register(\Db::class, function () {
             return \Db::getInstance();
         });
