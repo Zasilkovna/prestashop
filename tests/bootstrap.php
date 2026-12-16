@@ -21,5 +21,12 @@ if (!defined('_DB_PREFIX_')) {
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/../packetery/autoload.php';
 require __DIR__ . '/stubs/Configuration.php';
-require __DIR__ . '/stubs/Db.php';
 require __DIR__ . '/stubs/Packetery.php';
+require __DIR__ . '/stubs/Customer.php';
+require __DIR__ . '/stubs/Address.php';
+require __DIR__ . '/stubs/Order.php';
+require __DIR__ . '/stubs/Currency.php';
+require __DIR__ . '/stubs/Country.php';
+require __DIR__ . '/stubs/Validate.php';
+require __DIR__ . '/stubs/Db.php';
+require __DIR__ . '/stubs/Tools.php';

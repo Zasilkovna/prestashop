@@ -152,8 +152,8 @@ class PacketSubmitter
         /** @var Tracking $packeteryTracking */
         $packeteryTracking = $this->module->diContainer->get(Tracking::class);
         foreach ($orderIds as $orderId) {
-            $packeteryOrder = $this->orderRepository->getById($orderId);
-            if ($packeteryOrder && $packeteryOrder['tracking_number']) {
+            $packeteryOrder = $this->orderRepository->getEntityById((int) $orderId);
+            if ($packeteryOrder !== null && (string) $packeteryOrder->getTrackingNumber() !== '') {
                 continue;
             }
 
@@ -186,7 +186,7 @@ class PacketSubmitter
             }
         }
 
-        if (is_array($errors) && $errors !== []) {
+        if ($errors !== []) {
             throw new AggregatedException($errors);
         }
 
@@ -222,10 +222,7 @@ class PacketSubmitter
      */
     private function getErrorMessage(\SoapFault $e)
     {
-        $errorMessage = '';
-        if (isset($e->faultstring)) {
-            $errorMessage = $e->faultstring;
-        }
+        $errorMessage = $e->faultstring;
         if (isset($e->detail->PacketAttributesFault->attributes->fault)) {
             if (
                 is_array($e->detail->PacketAttributesFault->attributes->fault)

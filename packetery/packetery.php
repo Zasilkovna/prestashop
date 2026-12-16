@@ -23,8 +23,6 @@ class Packetery extends CarrierModule
     // used only for mixing with carrier ids
     public const ZPOINT = 'zpoint';
     public const PP_ALL = 'pp_all';
-    public const LOCAL = 'local';
-    public const REMOTE = 'remote';
 
     private const PACKETA_SUPPORT_EMAIL = 'e-commerce.support@packeta.com';
 
@@ -73,7 +71,7 @@ class Packetery extends CarrierModule
         // It is not possible to use self::MODULE_SLUG because the PS validator cannot correctly identify the module name.
         $this->name = 'packetery';
         $this->tab = 'shipping_logistics';
-        $this->version = '3.4.1';
+        $this->version = '3.5.0';
         $this->author = 'Packeta s.r.o.';
         $this->need_instance = 0;
         $this->is_configurable = 1;
@@ -82,10 +80,10 @@ class Packetery extends CarrierModule
 
         $moduleId = Module::getModuleIdByName($this->name);
         if ($moduleId > 0) {
-            $errors = [];
-            $this->configurationErrors($errors);
-            foreach ($errors as $error) {
-                $this->warning .= $error;
+            $errors = $this->getConfigurationErrors();
+            if ($errors !== []) {
+                // This will ensure that the module is displayed in the module manager, Alerts tab.
+                $this->warning = implode(' | ', $errors);
             }
         }
 
@@ -93,9 +91,6 @@ class Packetery extends CarrierModule
         $this->bootstrap = true;
 
         parent::__construct();
-
-        $desc = $this->l('Get your customers access to pick-up point in Packeta delivery network.');
-        $desc .= $this->l('Export orders to Packeta system.');
 
         $this->displayName = $this->l('Packeta');
         $this->description = $this->l('Packeta pick-up points, orders export, and print shipping labels');
@@ -162,6 +157,9 @@ class Packetery extends CarrierModule
         }
     }
 
+    /**
+     * @return false|string
+     */
     private static function transportMethod()
     {
         $have_curl = false;
@@ -183,37 +181,35 @@ class Packetery extends CarrierModule
         return false;
     }
 
-    public function configurationErrors(&$error = null)
+    public function getConfigurationErrors(): array
     {
-        $error = [];
-        $have_error = false;
+        $errors = [];
 
-        $fn = _PS_MODULE_DIR_ . 'packetery/views/js/write-test.js';
-        @touch($fn);
-        if (!is_writable($fn)) {
-            $error[] = $this->l(
-                'The Packeta module folder must be writable for the pickup point selection to work properly.'
-            );
-            $have_error = true;
+        /** @var Packetery\Tools\Logger $logger */
+        $logger = $this->diContainer->get(Packetery\Tools\Logger::class);
+        if ($logger->isWritable() === false) {
+            $errors[] = $this->l('The Packeta module folder has to be writable.');
         }
 
-        if (!self::transportMethod()) {
-            $error[] = $this->l(
+        if (self::transportMethod() === false) {
+            $errors[] = $this->l(
                 'No way to access Packeta API is available on the web server: please allow CURL module or allow_url_fopen setting.'
             );
-            $have_error = true;
         }
 
         /** @var Packetery\Tools\ConfigHelper $configHelper */
         $configHelper = $this->diContainer->get(Packetery\Tools\ConfigHelper::class);
         $apiPass = $configHelper->getApiPass();
-
-        if (empty($apiPass)) {
-            $error[] = $this->l('Packeta API password is not set.');
-            $have_error = true;
+        if ($apiPass === false || $apiPass === '') {
+            $errors[] = $this->l('Packeta API password is not set.');
         }
 
-        return $have_error;
+        $senderLabel = Packetery\Tools\ConfigHelper::get(Packetery\Tools\ConfigHelper::KEY_ESHOP_ID);
+        if ($senderLabel === false || $senderLabel === '') {
+            $errors[] = $this->l('Sender indication is not set.');
+        }
+
+        return $errors;
     }
 
     /**
@@ -228,6 +224,7 @@ class Packetery extends CarrierModule
         /** @var Packetery\ApiCarrier\ApiCarrierRepository $apiCarrierRepository */
         $apiCarrierRepository = $this->diContainer->get(Packetery\ApiCarrier\ApiCarrierRepository::class);
         $configHelper = $this->diContainer->get(Packetery\Tools\ConfigHelper::class);
+
         if (Tools::getIsset('action') && Tools::getValue('action') === 'updateCarriers') {
             $downloader = $this->diContainer->get(Packetery\ApiCarrier\Downloader::class);
             Tools::redirectAdmin($this->getAdminLink('PacketeryCarrierGrid', ['messages' => [$downloader->run()]]));
@@ -263,17 +260,14 @@ class Packetery extends CarrierModule
     /**
      * Load the configuration form
      *
-     * @return string
-     *
      * @throws PrestaShopDatabaseException
      * @throws PrestaShopException
      * @throws ReflectionException
      * @throws Packetery\Exceptions\DatabaseException
      */
-    public function getContent()
+    public function getContent(): string
     {
         $output = '';
-
         if (!extension_loaded('soap')) {
             $output .= $this->displayError($this->l('Soap is disabled. You have to enable Soap on your server'));
         }
@@ -293,11 +287,16 @@ class Packetery extends CarrierModule
 
         $error = false;
         $isSubmit = false;
+        $isStatusSubmitted = false;
+        $isReturnsSubmitted = false;
+
         /** @var Packetery\Order\OrderStatusChangeFormService $orderStatusChangeFormService */
         $orderStatusChangeFormService = $this->diContainer->get(Packetery\Order\OrderStatusChangeFormService::class);
+
         try {
             if (Tools::isSubmit($orderStatusChangeFormService->getSubmitActionKey())) {
                 $isSubmit = true;
+                $isStatusSubmitted = true;
                 $orderStatusChangeFormService->handleSubmit();
             }
         } catch (Packetery\Exceptions\FormDataPersistException $formDataPersistException) {
@@ -310,7 +309,21 @@ class Packetery extends CarrierModule
         try {
             if (Tools::isSubmit($packetStatusTrackingFormService->getSubmitActionKey())) {
                 $isSubmit = true;
+                $isStatusSubmitted = true;
                 $packetStatusTrackingFormService->handleSubmit();
+            }
+        } catch (Packetery\Exceptions\FormDataPersistException $formDataPersistException) {
+            $output .= $this->displayError($formDataPersistException->getMessage());
+            $error = true;
+        }
+
+        /** @var Packetery\Returns\ReturnSettingsFormService $returnSettingsFormService */
+        $returnSettingsFormService = $this->diContainer->get(Packetery\Returns\ReturnSettingsFormService::class);
+        try {
+            if (Tools::isSubmit($returnSettingsFormService->getSubmitActionKey())) {
+                $isSubmit = true;
+                $isReturnsSubmitted = true;
+                $returnSettingsFormService->handleSubmit();
             }
         } catch (Packetery\Exceptions\FormDataPersistException $formDataPersistException) {
             $output .= $this->displayError($formDataPersistException->getMessage());
@@ -333,6 +346,7 @@ class Packetery extends CarrierModule
                     Packetery\Tools\ConfigHelper::update($option, $configValue);
                 }
             }
+
             $paymentRepository = $this->diContainer->get(Packetery\Payment\PaymentRepository::class);
             $paymentList = $paymentRepository->getListPayments();
             if ($paymentList) {
@@ -350,7 +364,7 @@ class Packetery extends CarrierModule
             $output .= $this->displayConfirmation($this->l('Settings updated'));
         }
 
-        $output .= $this->displayForm();
+        $output .= $this->displayForm($isStatusSubmitted, $isReturnsSubmitted);
 
         return $output;
     }
@@ -358,13 +372,12 @@ class Packetery extends CarrierModule
     /**
      * Builds the configuration form
      *
-     * @return string HTML code
-     *
      * @throws PrestaShopException
      * @throws ReflectionException
+     * @throws SmartyException
      * @throws Packetery\Exceptions\DatabaseException
      */
-    public function displayForm()
+    public function displayForm(bool $isStatusSubmitted, bool $isReturnsSubmitted): string
     {
         $formInputs = [];
         $confOptions = $this->getConfigurationOptions();
@@ -442,7 +455,7 @@ class Packetery extends CarrierModule
         $form = [
             'form' => [
                 'legend' => [
-                    'title' => $this->l('Packeta settings'),
+                    'title' => $this->l('Settings'),
                 ],
                 'input' => $formInputs,
                 'submit' => [
@@ -465,6 +478,7 @@ class Packetery extends CarrierModule
         foreach ($confOptions as $option => $optionConf) {
             $helper->fields_value[$option] = Tools::getValue($option, $packeterySettings[$option]);
         }
+
         if ($paymentList) {
             foreach ($paymentList as $payment) {
                 if ((bool) $payment['is_cod'] === true) {
@@ -476,20 +490,40 @@ class Packetery extends CarrierModule
         $packetStatusTrackingFormService = $this->diContainer->get(Packetery\PacketTracking\PacketStatusTrackingFormService::class);
         $orderStatusChangeFormService = $this->diContainer->get(Packetery\Order\OrderStatusChangeFormService::class);
 
-        return $helper->generateForm([$form]) .
-            $packetStatusTrackingFormService->generateForm(
-                $this->name,
-                $this->table,
-                $this->l('Packet status tracking'),
-                $this->l('Save')
-            ) .
+        $generalTabContent = $helper->generateForm([$form]) . $this->generateCronInfoBlock();
+        $packetStatusTrackingTabContent = $packetStatusTrackingFormService->generateForm(
+            $this->name,
+            $this->table,
+            $this->l('Packet status tracking'),
+            $this->l('Save')
+        ) .
             $orderStatusChangeFormService->generateForm(
                 $this->name,
                 $this->table,
                 $this->l('Order status change'),
                 $this->l('Save')
-            ) .
-            $this->generateCronInfoBlock();
+            );
+
+        /** @var Packetery\Returns\ReturnSettingsFormService $returnSettingsFormService */
+        $returnSettingsFormService = $this->diContainer->get(Packetery\Returns\ReturnSettingsFormService::class);
+        $returnsTabContent = $returnSettingsFormService->generateForm(
+            $this->name,
+            $this->table,
+            $this->l('Returns'),
+            $this->l('Save')
+        );
+
+        $contents = $this->context->smarty->assign(
+            [
+                'isStatusSubmitted' => $isStatusSubmitted,
+                'isReturnsSubmitted' => $isReturnsSubmitted,
+                'generalTabContent' => $generalTabContent,
+                'packetStatusTrackingTabContent' => $packetStatusTrackingTabContent,
+                'returnsTabContent' => $returnsTabContent,
+            ]
+        );
+
+        return $this->context->smarty->fetch($this->local_path . 'views/templates/admin/configurationTabs.tpl', $contents);
     }
 
     /**
@@ -497,7 +531,7 @@ class Packetery extends CarrierModule
      *
      * @throws SmartyException
      */
-    private function generateCronInfoBlock()
+    private function generateCronInfoBlock(): string
     {
         $token = Packetery\Tools\ConfigHelper::get('PACKETERY_CRON_TOKEN');
         $link = new Link();
@@ -558,7 +592,7 @@ class Packetery extends CarrierModule
         return $this->context->smarty->fetch($this->local_path . 'views/templates/admin/generateCronInfoBlock.tpl');
     }
 
-    private function getConfigurationOptions()
+    private function getConfigurationOptions(): array
     {
         /** @var Packetery\Tools\ConfigHelper $configHelper */
         $configHelper = $this->diContainer->get(Packetery\Tools\ConfigHelper::class);
@@ -977,45 +1011,11 @@ class Packetery extends CarrierModule
     /**
      * Link js and css files
      */
-    public function hookDisplayHeader()
+    public function hookDisplayHeader(): void
     {
-        // @phpstan-ignore class.notFound
-        if ($this->context->controller->php_self !== 'order') {
-            return;
-        }
-        $jsList = [
-            'front.js',
-        ];
-        $iterator = new GlobIterator(__DIR__ . '/views/js/checkout-modules/*.js', FilesystemIterator::CURRENT_AS_FILEINFO);
-        foreach ($iterator as $entry) {
-            $jsList[] = 'checkout-modules/' . $entry->getBasename();
-        }
-
-        $jsServer = self::LOCAL;
-        if (!Configuration::get('PS_JS_THEME_CACHE')) {
-            $jsServer = self::REMOTE;
-            $jsListFinal = [];
-            foreach ($jsList as $relativePath) {
-                $jsListFinal[] = $relativePath . '?v=' . $this->version;
-            }
-        } else {
-            $jsListFinal = $jsList;
-        }
-
-        $controllerWrapper = $this->diContainer->get(Packetery\Tools\ControllerWrapper::class);
-        foreach ($jsListFinal as $file) {
-            $uri = $this->_path . 'views/js/' . $file;
-            $controllerWrapper->registerJavascript(sha1($uri), $uri, ['position' => 'bottom', 'priority' => 80, 'server' => $jsServer]);
-        }
-
-        $cssServer = self::LOCAL;
-        $cssPath = $this->_path . 'views/css/front.css';
-        if (!Configuration::get('PS_CSS_THEME_CACHE')) {
-            $cssPath .= '?v=' . $this->version;
-            $cssServer = self::REMOTE;
-        }
-
-        $controllerWrapper->registerStylesheet('packetery-front', $cssPath, ['server' => $cssServer, 'media' => 'all']);
+        /** @var Packetery\Hooks\DisplayHeader $handler */
+        $handler = $this->diContainer->get(Packetery\Hooks\DisplayHeader::class);
+        $handler->execute();
     }
 
     /**
@@ -1065,11 +1065,24 @@ class Packetery extends CarrierModule
         $packetCanceller = $this->diContainer->get(Packetery\Order\PacketCanceller::class);
         $messages = $packetCanceller->processOrderDetail($messages);
 
+        /** @var Packetery\Returns\ReturnOrderDetailHandler $returnOrderDetailHandler */
+        $returnOrderDetailHandler = $this->diContainer->get(Packetery\Returns\ReturnOrderDetailHandler::class);
+        $messages = $returnOrderDetailHandler->processOrderDetail($messages);
+
         /** @var Packetery\Order\OrderRepository $orderRepository */
         $orderRepository = $this->diContainer->get(Packetery\Order\OrderRepository::class);
         $packeteryOrder = $orderRepository->getOrderWithCountry($orderId);
         if ((bool) $packeteryOrder === false) {
-            return;
+            // Order not shipped via Packeta: no Packeta shipping controls. Show only the returns
+            // section, and only when it has something to offer — an existing return (history) or a
+            // creatable one. A non-Packeta order with no returns that cannot be returned (feature off
+            // or not eligible) has nothing to do with Packeta, so the box is hidden entirely.
+            if (!$this->assignAdminReturnSection($orderId)) {
+                return;
+            }
+            $this->context->smarty->assign('messages', $messages);
+
+            return $this->display(__FILE__, 'displayOrderMainReturnsOnly.tpl');
         }
 
         $this->context->smarty->assign('submitButton', 'order_update');
@@ -1098,9 +1111,8 @@ class Packetery extends CarrierModule
         $orderDetailView = $this->diContainer->get(Packetery\Order\OrderDetailView::class);
         [$pointOrderAddressName, $pointOrderAddress] = $orderDetailView->getPickupPointOrDeliveryAddress(
             $packeteryOrder,
-            $isCarrier,
             $isAddressDelivery,
-            $packeteryCarrier['name_branch']
+            $packeteryCarrier['name_branch'] ?? null
         );
 
         $this->context->smarty->assign('pointOrderAddressName', $pointOrderAddressName);
@@ -1117,15 +1129,6 @@ class Packetery extends CarrierModule
         }
 
         $this->context->smarty->assign('isExported', $isExported);
-
-        /** @var Packetery\Carrier\CarrierRepository $carrierRepository */
-        $carrierRepository = $this->diContainer->get(Packetery\Carrier\CarrierRepository::class);
-        $packeteryCarrier = $carrierRepository->getPacketeryCarrierById((int) $packeteryOrder['id_carrier']);
-        if ((bool) $packeteryCarrier === false) {
-            $oldCarrier = new Carrier($packeteryOrder['id_carrier']);
-            $newCarrier = Carrier::getCarrierByReference($oldCarrier->id_reference);
-            $packeteryCarrier = $carrierRepository->getPacketeryCarrierById($newCarrier->id);
-        }
 
         /** @var Packetery\Tools\ConfigHelper $configHelper */
         $configHelper = $this->diContainer->get(Packetery\Tools\ConfigHelper::class);
@@ -1192,11 +1195,6 @@ class Packetery extends CarrierModule
             $showActionButtonsDivider = true;
         }
 
-        foreach ($messages as $key => $message) {
-            if (isset($message['text'])) {
-                $messages[$key]['text'] = nl2br($message['text']);
-            }
-        }
         $this->context->smarty->assign('messages', $messages);
         $this->context->smarty->assign('pickupPointChangeAllowed', $pickupPointChangeAllowed);
         $this->context->smarty->assign('postParcelButtonAllowed', $postParcelButtonAllowed);
@@ -1261,7 +1259,46 @@ class Packetery extends CarrierModule
 
         $this->context->smarty->assign('consignPassword', $consignPassword);
 
+        $this->assignAdminReturnSection($orderId);
+
         return $this->display(__FILE__, 'displayOrderMain.tpl');
+    }
+
+    /**
+     * Assigns the admin order-detail returns section: the order's returns (history) and whether the
+     * admin may create another one. Shared by the Packeta and non-Packeta order-detail renders.
+     *
+     * @param int $orderId
+     *
+     * @return bool whether the section has anything to show (an existing return or a creatable one);
+     *              the non-Packeta render uses this to hide the box when there is nothing Packeta-related
+     */
+    private function assignAdminReturnSection($orderId): bool
+    {
+        /** @var Packetery\Returns\ReturnRepository $returnRepository */
+        $returnRepository = $this->diContainer->get(Packetery\Returns\ReturnRepository::class);
+        $returnRows = [];
+        foreach ($returnRepository->getByOrderId((int) $orderId) as $return) {
+            $claimId = $return->getClaimId();
+            $returnRows[] = [
+                'id_return' => $return->getIdReturn(),
+                'claim_id' => $claimId,
+                'claim_password' => $return->getClaimPassword(),
+                'status' => $return->getStatus(),
+                'date_add' => $return->getDateAdd(),
+                'is_active' => $return->isCreated(),
+                'is_pending' => $return->isPending(),
+                'tracking_url' => $claimId !== '' ? Packetery\Module\Helper::getTrackingUrl($claimId) : '',
+            ];
+        }
+        $this->context->smarty->assign('returns', $returnRows);
+
+        /** @var Packetery\Returns\ReturnCreationGate $returnCreationGate */
+        $returnCreationGate = $this->diContainer->get(Packetery\Returns\ReturnCreationGate::class);
+        $returnCreationAllowed = $returnCreationGate->canCreate((int) $orderId);
+        $this->context->smarty->assign('returnCreationAllowed', $returnCreationAllowed);
+
+        return $returnRows !== [] || $returnCreationAllowed;
     }
 
     /**
@@ -1453,20 +1490,14 @@ class Packetery extends CarrierModule
 
     /**
      * hook used everywhere in administration
+     *
+     * @throws Packetery\Exceptions\DatabaseException
      */
     public function hookActionAdminControllerSetMedia()
     {
-        $suffix = '?v=' . $this->version;
-        if (Tools::version_compare(_PS_VERSION_, '1.7.0.0', '<')) {
-            $suffix = '';
-        }
-
-        $this->context->controller->addCSS($this->_path . 'views/css/back.css' . $suffix, 'all', null, false);
-        $this->context->controller->addJS($this->_path . 'views/js/back.js' . $suffix);
-
-        /** @var Packetery\Module\VersionChecker $versionChecker */
-        $versionChecker = $this->diContainer->get(Packetery\Module\VersionChecker::class);
-        $versionChecker->checkForUpdate();
+        /** @var Packetery\Hooks\ActionAdminControllerSetMedia $handler */
+        $handler = $this->diContainer->get(Packetery\Hooks\ActionAdminControllerSetMedia::class);
+        $handler->execute();
     }
 
     /**
@@ -1515,19 +1546,109 @@ class Packetery extends CarrierModule
      */
     public function hookDisplayOrderDetail($params)
     {
-        if (!isset($params['order'])) {
+        // some themes (e.g. hummingbird on PS 9) render this hook without the order object,
+        // so fall back to the request id and verify the logged-in customer owns the order
+        $orderId = isset($params['order']) ? (int) $params['order']->id : (int) Tools::getValue('id_order');
+        if ($orderId <= 0) {
+            return;
+        }
+        $psOrder = new Order($orderId);
+        if (!Validate::isLoadedObject($psOrder) || (int) $psOrder->id_customer !== (int) $this->context->customer->id) {
             return;
         }
         $orderRepository = $this->diContainer->get(Packetery\Order\OrderRepository::class);
-        $orderData = $orderRepository->getById((int) $params['order']->id);
-        if (!$orderData) {
+        $orderData = $orderRepository->getById($orderId);
+        $isPacketaOrder = (bool) $orderData;
+
+        if ($isPacketaOrder) {
+            $this->context->smarty->assign('pickupPointLabel', $this->l('Selected Packeta pickup point'));
+            $this->context->smarty->assign('pickupPointName', $orderData['name_branch']);
+        }
+        $this->context->smarty->assign('isPacketaOrder', $isPacketaOrder);
+        $returnState = $this->assignReturnSection($orderId);
+
+        // non-Packeta orders have no pickup-point box, so render only when a return can be offered or shown
+        if (!$isPacketaOrder && $returnState === Packetery\Returns\CustomerReturnSectionProvider::STATE_NONE) {
             return;
         }
 
-        $this->context->smarty->assign('pickupPointLabel', $this->l('Selected Packeta pickup point'));
-        $this->context->smarty->assign('pickupPointName', $orderData['name_branch']);
-
         return $this->display(__FILE__, 'display_order_detail.tpl');
+    }
+
+    /**
+     * Assigns the customer return section for the account order detail: the create form when the
+     * order is eligible, or the confirmation once an active return exists (the form is then hidden;
+     * further returns need the e-shop's approval — phase 4).
+     *
+     * @param int $orderId
+     *
+     * @return string the resolved return state (CustomerReturnSectionProvider::STATE_*)
+     */
+    private function assignReturnSection($orderId): string
+    {
+        try {
+            /** @var Packetery\Returns\CustomerReturnSectionProvider $sectionProvider */
+            $sectionProvider = $this->diContainer->get(Packetery\Returns\CustomerReturnSectionProvider::class);
+            $sectionData = $sectionProvider->build((int) $orderId);
+        } catch (Exception $exception) {
+            $sectionData = [
+                'returnState' => Packetery\Returns\CustomerReturnSectionProvider::STATE_NONE,
+                'returnHistory' => [],
+            ];
+        }
+
+        [$prefillEmail, $prefillPhone] = $this->getReturnContactPrefill((int) $orderId);
+
+        /** @var Packetery\Returns\ReturnConsentProvider $consentProvider */
+        $consentProvider = $this->diContainer->get(Packetery\Returns\ReturnConsentProvider::class);
+        /** @var Language $language */
+        $language = $this->context->language;
+        $iso = (string) $language->iso_code;
+
+        $flash = Tools::getValue('packetery_return');
+        $this->context->smarty->assign(array_merge($sectionData, [
+            'returnActionUrl' => $this->context->link->getModuleLink(self::MODULE_SLUG, 'return'),
+            'returnToken' => Tools::getToken(false),
+            'returnOrderId' => (int) $orderId,
+            'returnPrefillEmail' => $prefillEmail,
+            'returnPrefillPhone' => $prefillPhone,
+            'returnFlashCreated' => ($flash === 'created'),
+            'returnFlashPending' => ($flash === 'pending'),
+            'returnFlashExists' => ($flash === 'exists'),
+            'returnFlashConsent' => ($flash === 'consent'),
+            'returnFlashError' => ($flash === 'error'),
+            'consentTermsTag' => $consentProvider->getTermsLinkOpenTag($iso),
+            'consentPrivacyTag' => $consentProvider->getPrivacyPolicyLinkOpenTag($iso),
+        ]));
+
+        return $sectionData['returnState'];
+    }
+
+    /**
+     * Prefill for the customer return form: the order's e-mail and phone, which the
+     * customer may edit or complete before submitting.
+     *
+     * @param int $orderId
+     *
+     * @return array{0: string, 1: string} [email, phone]
+     */
+    private function getReturnContactPrefill($orderId): array
+    {
+        $email = '';
+        $phone = '';
+
+        $psOrder = new Order((int) $orderId);
+        if (Validate::isLoadedObject($psOrder)) {
+            $customer = new Customer((int) $psOrder->id_customer);
+            $email = Validate::isLoadedObject($customer) ? (string) $customer->email : '';
+
+            $address = new Address((int) $psOrder->id_address_delivery);
+            if (Validate::isLoadedObject($address)) {
+                $phone = Packetery\Address\AddressTools::resolveContactPhone($address);
+            }
+        }
+
+        return [$email, $phone];
     }
 
     /**
@@ -1568,7 +1689,7 @@ class Packetery extends CarrierModule
         /** @var Cart $cart */
         $cart = $params['cart'];
         $oldCart = new CartCore($cart->id);
-        if (!is_object($oldCart)) {
+        if (!Validate::isLoadedObject($oldCart)) {
             return;
         }
 
@@ -1696,7 +1817,6 @@ class Packetery extends CarrierModule
      *
      * @throws ReflectionException
      * @throws Packetery\Exceptions\DatabaseException
-     * @throws SmartyException tracking link related exception
      */
     private function processPostParcel(array &$messages)
     {
@@ -1714,20 +1834,17 @@ class Packetery extends CarrierModule
         try {
             $trackingNumbers = $packetSubmitter->ordersExport($orderIds);
             foreach ($trackingNumbers as $trackingNumber) {
-                $smarty = new Smarty();
-                $smarty->assign('trackingNumber', $trackingNumber);
-                $smarty->assign('trackingUrl', Packetery\Module\Helper::getTrackingUrl($trackingNumber));
-                $packeteryTrackingLink = $smarty->fetch(dirname(__FILE__) . '/views/templates/admin/trackingLink.tpl');
-
                 $messages[] = [
-                    'text' => $this->l('The shipment was successfully submitted under shipment number:') . ' ' . $packeteryTrackingLink,
+                    'text' => $this->l('The shipment was successfully submitted under shipment number:'),
+                    'trackingNumber' => $trackingNumber,
+                    'trackingUrl' => Packetery\Module\Helper::getTrackingUrl($trackingNumber),
                     'class' => 'success',
                 ];
             }
         } catch (Packetery\Exceptions\AggregatedException $aggregatedException) {
             foreach ($aggregatedException->getExceptions() as $exception) {
                 $messages[] = [
-                    'text' => $exception->getMessage(),
+                    'errors' => explode("\n", $exception->getMessage()),
                     'class' => 'danger',
                 ];
             }

@@ -37,8 +37,10 @@ class PacketeryCarrierGridController extends ModuleAdminController
         $this->identifier = 'id_carrier';
 
         $this->_select = '
-            `a`.`id_carrier`, `a`.`active` AS `is_active`,
-            `pc`.`id_branch`, `pc`.`is_cod`, `pc`.`pickup_point_type`
+            `a`.`id_carrier`,
+            `a`.`active` AS `is_active`,
+            `pc`.`id_branch`,
+            `pc`.`pickup_point_type`
         ';
         $this->_join = '
             LEFT JOIN `' . _DB_PREFIX_ . 'packetery_address_delivery` `pc` ON `pc`.`id_carrier` = `a`.`id_carrier`
@@ -102,12 +104,6 @@ class PacketeryCarrierGridController extends ModuleAdminController
                 'title' => $this->module->l('Active', 'packeterycarriergridcontroller'),
                 'type' => 'bool',
                 'filter_key' => 'active',
-                'align' => 'center',
-                'callback' => 'getIconForBoolean',
-            ],
-            'is_cod' => [
-                'title' => $this->module->l('Is COD', 'packeterycarriergridcontroller'),
-                'type' => 'bool',
                 'align' => 'center',
                 'callback' => 'getIconForBoolean',
             ],
@@ -195,7 +191,7 @@ class PacketeryCarrierGridController extends ModuleAdminController
      */
     public function getIconForBoolean($booleanValue)
     {
-        $smarty = new Smarty();
+        $smarty = $this->getModule()->getContext()->smarty;
         $smarty->assign('value', $booleanValue);
 
         return $smarty->fetch(__DIR__ . '/../../views/templates/admin/grid/booleanIcon.tpl');
@@ -229,8 +225,8 @@ class PacketeryCarrierGridController extends ModuleAdminController
         /** @var CarrierTools $carrierTools */
         $carrierTools = $module->diContainer->get(CarrierTools::class);
 
-        $smarty = new Smarty();
-        $smarty->assign('link', $carrierTools->getEditLink($carrierId));
+        $smarty = $this->getModule()->getContext()->smarty;
+        $smarty->assign('linkUrl', $carrierTools->getEditLink($carrierId));
         $smarty->assign('title', $this->module->l('Edit', 'packeterycarriergridcontroller'));
         $smarty->assign('class', 'edit btn btn-default');
         $smarty->assign('icon', 'icon-pencil');
