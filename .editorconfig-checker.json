@@ -9,6 +9,7 @@
         ".DS_Store",
         "vendor/*",
         ".phpunit.cache/*",
+        ".infection/*",
         "packetery/translations/*"
     ],
     "AllowedContentTypes": [],
