@@ -49,6 +49,12 @@ parameters:
 			path: ../packetery/controllers/admin/PacketeryOrderGridController.php
 
 		-
+			message: '#^Parameter \#1 \$page of static method ToolsCore\:\:getToken\(\) expects bool, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../packetery/controllers/front/checkout.php
+
+		-
 			message: '#^Only booleans are allowed in a negated boolean, mixed given\.$#'
 			identifier: booleanNot.exprNotBoolean
 			count: 1
@@ -65,6 +71,12 @@ parameters:
 			identifier: method.notFound
 			count: 2
 			path: ../packetery/libs/AbstractFormService.php
+
+		-
+			message: '#^Parameter \#1 \$string of method DbCore\:\:escape\(\) expects string, int given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../packetery/libs/ApiCarrier/ApiCarrierRepository.php
 
 		-
 			message: '#^Call to function in_array\(\) requires parameter \#3 to be set\.$#'
@@ -97,6 +109,12 @@ parameters:
 			path: ../packetery/libs/Carrier/CarrierTools.php
 
 		-
+			message: '#^Parameter \#2 \$idLang of static method CountryCore\:\:getCountriesByZoneId\(\) expects int, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../packetery/libs/Carrier/CarrierTools.php
+
+		-
 			message: '#^Constant PACKETERY_PLUGIN_DIR not found\.$#'
 			identifier: constant.notFound
 			count: 1
@@ -121,10 +139,10 @@ parameters:
 			path: ../packetery/libs/Module/Installer.php
 
 		-
-			message: '#^Variable \$result might not be defined\.$#'
-			identifier: variable.undefined
+			message: '#^Parameter \#1 \$float of static method ValidateCore\:\:isFloat\(\) expects float, string given\.$#'
+			identifier: argument.type
 			count: 1
-			path: ../packetery/libs/Module/Installer.php
+			path: ../packetery/libs/Module/Options.php
 
 		-
 			message: '#^Construct empty\(\) is not allowed\. Use more strict comparison\.$#'
@@ -137,6 +155,18 @@ parameters:
 			identifier: booleanNot.exprNotBoolean
 			count: 1
 			path: ../packetery/libs/Module/VersionChecker.php
+
+		-
+			message: '#^Parameter \#3 \$offset of method Packetery\\Module\\SoapApi\:\:getPacketsCourierLabelsPdf\(\) expects string, int given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../packetery/libs/Order/Labels.php
+
+		-
+			message: '#^Parameter \#3 \$offset of method Packetery\\Module\\SoapApi\:\:getPacketsLabelsPdf\(\) expects string, int given\.$#'
+			identifier: argument.type
+			count: 2
+			path: ../packetery/libs/Order/Labels.php
 
 		-
 			message: '#^Only booleans are allowed in a negated boolean, mixed given\.$#'
@@ -189,6 +219,18 @@ parameters:
 		-
 			message: '#^PHPDoc tag @var with type stdClass is not subtype of type array\.$#'
 			identifier: varTag.type
+			count: 1
+			path: ../packetery/libs/PacketTracking/PacketTrackingCron.php
+
+		-
+			message: '#^Parameter \#1 \$id of class OrderState constructor expects int\|null, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../packetery/libs/PacketTracking/PacketTrackingCron.php
+
+		-
+			message: '#^Parameter \#3 \$maxProcessedOrdersLimit of method Packetery\\Order\\OrderRepository\:\:getOrdersByStateAndLastUpdate\(\) expects int, string\|false given\.$#'
+			identifier: argument.type
 			count: 1
 			path: ../packetery/libs/PacketTracking/PacketTrackingCron.php
 
@@ -277,21 +319,9 @@ parameters:
 			path: ../packetery/packetery.php
 
 		-
-			message: '#^Call to method addCSS\(\) on an unknown class LegacyControllerBridgeInterface\.$#'
-			identifier: class.notFound
-			count: 1
-			path: ../packetery/packetery.php
-
-		-
-			message: '#^Call to method addJS\(\) on an unknown class LegacyControllerBridgeInterface\.$#'
-			identifier: class.notFound
-			count: 1
-			path: ../packetery/packetery.php
-
-		-
 			message: '#^Construct empty\(\) is not allowed\. Use more strict comparison\.$#'
 			identifier: empty.notAllowed
-			count: 5
+			count: 4
 			path: ../packetery/packetery.php
 
 		-
@@ -303,7 +333,19 @@ parameters:
 		-
 			message: '#^Only booleans are allowed in an if condition, mixed given\.$#'
 			identifier: if.condNotBoolean
-			count: 4
+			count: 3
+			path: ../packetery/packetery.php
+
+		-
+			message: '#^Parameter \#1 \$page of static method ToolsCore\:\:getToken\(\) expects bool, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../packetery/packetery.php
+
+		-
+			message: '#^Parameter \#1 \$widgetOptions of method Packetery\:\:getValidWidgetOptions\(\) expects array\<string, int\|string\>, array\<string, array\|string\|false\> given\.$#'
+			identifier: argument.type
+			count: 1
 			path: ../packetery/packetery.php
 
 		-

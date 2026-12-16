@@ -8,13 +8,30 @@ declare(strict_types=1);
 
 class Packetery
 {
+    public const ZPOINT = 'zpoint';
+    public const PP_ALL = 'pp_all';
     public const MODULE_SLUG = 'packetery';
 
     /** @var string */
-    public $version = '3.4.0';
+    public $version = '3.5.0';
 
     public function l(string $string, ...$arguments): string
     {
         return $string;
+    }
+
+    public function getContext(): object
+    {
+        return new stdClass();
+    }
+
+    public function getPathUri(): string
+    {
+        return '/modules/packetery/';
+    }
+
+    public function getAdminLink(string $controller): string
+    {
+        return "/admin/{$controller}";
     }
 }

@@ -1,3 +1,17 @@
+3.5.0  - Added: Customer returns via Packeta – configurable eligibility, registered and guest flows for Packeta and non-Packeta orders, and an admin returns page with an optional approval step.
+       - Added: Log Packeta widget parameters to the developers console.
+       - Updated: Modified validation and display of warnings in the module manager.
+       - Updated: Packetery configuration section divided into two tabs.
+       - Updated: Removed a duplicate carrier lookup in the order detail.
+       - Updated: Removed displaying "is COD" flag.
+       - Updated: Czech and Slovak translations.
+       - Fixed: Packeta admin menu items now display in each installed shop language instead of the current administrator's language.
+       - Fixed: Front office styles and scripts are now loaded on shops installed in a subdirectory. With the CCC (Combine, Compress and Cache) setting enabled they were silently skipped, so the pick-up point widget did not open in the checkout.
+       - Fixed: If customer change PP to HD before confirmation order, save and display correct information in confirmation page/e-mail/administration and allow to consign packet.
+       - Fixed: Fix error during the export of Packeta order list.
+       - Fixed: Let Widget Validation option only for CZ/SK carriers in carrier administration
+       - Fixed: Tracking link and error messages in the order detail were escaped twice.
+       - Fixed: Confirmation dialogs in the administration were shown twice on PrestaShop 9.
 3.4.1  - Fixed: Packet status tracking cron could get stuck on a single order, process orders it should have skipped, and stop updating the rest.
        - Fixed: Opening a virtual product in the administration failed on PrestaShop 9.1.0.
 3.4.0  - Added: Option to display the consignment code in the order detail and in the bill of delivery print. The code is retrieved either immediately when the packet is submitted, or in bulk via a cron task.

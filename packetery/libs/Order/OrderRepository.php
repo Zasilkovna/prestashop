@@ -229,7 +229,7 @@ class OrderRepository
     /**
      * @param int $orderId
      *
-     * @return array|bool|object|null
+     * @return array|false
      *
      * @throws DatabaseException
      */
@@ -281,9 +281,11 @@ class OrderRepository
     /**
      * @param int $orderId
      *
-     * @return array|bool|object|null
+     * @return array|false
      *
      * @throws DatabaseException
+     *
+     * @deprecated use getEntityById() which returns a typed OrderEntity instead of a raw row
      */
     public function getById($orderId)
     {
@@ -311,6 +313,40 @@ class OrderRepository
                    `house_number`
             FROM `' . _DB_PREFIX_ . 'packetery_order`
             WHERE `id_order` = ' . $orderId);
+    }
+
+    /**
+     * @throws DatabaseException
+     */
+    public function getEntityById(int $orderId): ?OrderEntity
+    {
+        $row = $this->dbTools->getRow('
+            SELECT
+                   `id_branch`,
+                   `name_branch`,
+                   `id_carrier`,
+                   `is_cod`,
+                   `is_ad`,
+                   `currency_branch`,
+                   `is_carrier`,
+                   `carrier_pickup_point`,
+                   `tracking_number`,
+                   `weight`,
+                   `length`,
+                   `height`,
+                   `width`,
+                   `zip`,
+                   `city`,
+                   `street`,
+                   `house_number`
+            FROM `' . _DB_PREFIX_ . 'packetery_order`
+            WHERE `id_order` = ' . $orderId);
+
+        if (!is_array($row) || $row === []) {
+            return null;
+        }
+
+        return OrderEntity::fromDbRow($row);
     }
 
     /**
@@ -586,7 +622,7 @@ class OrderRepository
             `po`.`id_order`,
             `po`.`last_update_tracking_status`,
             `po`.`tracking_number`,
-            `o`.`current_state` 
+            `o`.`current_state`
         FROM `' . _DB_PREFIX_ . 'packetery_order` `po`
         LEFT JOIN `' . _DB_PREFIX_ . 'orders` `o`
             ON `o`.`id_order` = `po`.`id_order`

@@ -80,42 +80,40 @@ class OrderSaver
         }
     }
 
-    /**
-     * @param PrestaShopOrder $order
-     * @param array $packeteryCarrier
-     * @param bool $overwritePickupPoint
-     */
-    public function save(PrestaShopOrder $order, array $packeteryCarrier, $overwritePickupPoint = false)
+    public function save(PrestaShopOrder $order, array $packeteryCarrier, bool $overwritePickupPoint = false): void
     {
         $data = [
             'id_cart' => (int) $order->id_cart,
             'id_order' => (int) $order->id,
             'id_carrier' => $packeteryCarrier['id_carrier'],
         ];
+
+        $existingOrder = $this->orderRepository->getByCart((int) $order->id_cart);
         if ($packeteryCarrier['pickup_point_type'] === null) {
-            $data['id_branch'] = ($packeteryCarrier['id_branch'] ?: null);
-            $data['name_branch'] = $packeteryCarrier['name_branch'];
-            $data['currency_branch'] = $packeteryCarrier['currency_branch'];
-            $data['is_ad'] = 1;
-        } else {
-            $isPacketeryOrder = $this->orderRepository->existsByCart($data['id_cart']);
-            if (!$isPacketeryOrder || $overwritePickupPoint) {
-                $data['id_branch'] = null;
-                $data['name_branch'] = null;
-                $data['currency_branch'] = '';
-                $data['is_ad'] = 0;
+            $hasExistingSameCarrier = $existingOrder && (int) $existingOrder['id_carrier'] === (int) $packeteryCarrier['id_carrier'];
+            if (
+                !$hasExistingSameCarrier
+                || ((int) $existingOrder['is_ad'] !== 0 && (int) $existingOrder['id_branch'] === (int) $packeteryCarrier['id_branch'])
+            ) {
+                $data['id_branch'] = $packeteryCarrier['id_branch'] ?: null;
+                $data['name_branch'] = $packeteryCarrier['name_branch'];
+                $data['currency_branch'] = $packeteryCarrier['currency_branch'];
+                $data['is_ad'] = 1;
             }
+        } elseif (!$existingOrder || $overwritePickupPoint) {
+            $data['id_branch'] = null;
+            $data['name_branch'] = null;
+            $data['currency_branch'] = '';
+            $data['is_ad'] = 0;
         }
+
         if ($overwritePickupPoint) {
             $data['is_carrier'] = 0;
             $data['carrier_pickup_point'] = null;
         }
 
-        // Determine if is COD
         if ($order->module) {
-            $carrierIsCod = ((int) $packeteryCarrier['is_cod'] === 1);
-            $paymentIsCod = $this->paymentRepository->isCod($order->module);
-            $data['is_cod'] = ($carrierIsCod || $paymentIsCod);
+            $data['is_cod'] = $this->paymentRepository->isCod($order->module);
         }
 
         $packeteryWeight = $this->weightCalculator->getComputedOrDefaultWeight($order);
@@ -163,21 +161,11 @@ class OrderSaver
         $pointCity = (\Tools::getIsset('point_city') ? \Tools::getValue('point_city') : null);
         $pointZip = (\Tools::getIsset('point_zip') ? \Tools::getValue('point_zip') : null);
 
-        $packeteryCarrier = $this->carrierRepository->getPacketeryCarrierById((int) $prestashopCarrierId);
-        $isCod = $packeteryCarrier['is_cod'];
-        if (!isset($branchCurrency, $isCod)) {
-            return [
-                'result' => false,
-                'message' => 'COD setting could not be obtained.',
-            ];
-        }
-
         $packeteryOrderFields = [
             'id_branch' => (int) $branchId,
             'name_branch' => $this->orderRepository->db->escape($branchName),
             'currency_branch' => $this->orderRepository->db->escape($branchCurrency),
             'id_carrier' => (int) $prestashopCarrierId,
-            'is_cod' => (int) $isCod,
             'is_ad' => 0,
             'country' => null,
             'county' => null,
