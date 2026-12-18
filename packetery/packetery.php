@@ -1277,6 +1277,9 @@ class Packetery extends CarrierModule
     {
         /** @var Packetery\Returns\ReturnRepository $returnRepository */
         $returnRepository = $this->diContainer->get(Packetery\Returns\ReturnRepository::class);
+        /** @var Packetery\Returns\ReturnItemRepository $returnItemRepository */
+        $returnItemRepository = $this->diContainer->get(Packetery\Returns\ReturnItemRepository::class);
+        $itemsByReturn = $returnItemRepository->getItemsByOrderId((int) $orderId);
         $returnRows = [];
         foreach ($returnRepository->getByOrderId((int) $orderId) as $return) {
             $claimId = $return->getClaimId();
@@ -1289,13 +1292,14 @@ class Packetery extends CarrierModule
                 'is_active' => $return->isCreated(),
                 'is_pending' => $return->isPending(),
                 'tracking_url' => $claimId !== '' ? Packetery\Module\Helper::getTrackingUrl($claimId) : '',
+                'items' => $itemsByReturn[$return->getIdReturn()] ?? [],
             ];
         }
         $this->context->smarty->assign('returns', $returnRows);
 
         /** @var Packetery\Returns\ReturnCreationGate $returnCreationGate */
         $returnCreationGate = $this->diContainer->get(Packetery\Returns\ReturnCreationGate::class);
-        $returnCreationAllowed = $returnCreationGate->canCreate((int) $orderId);
+        $returnCreationAllowed = $returnCreationGate->canCreateWholeOrder((int) $orderId);
         $this->context->smarty->assign('returnCreationAllowed', $returnCreationAllowed);
 
         return $returnRows !== [] || $returnCreationAllowed;
@@ -1594,6 +1598,8 @@ class Packetery extends CarrierModule
             $sectionData = [
                 'returnState' => Packetery\Returns\CustomerReturnSectionProvider::STATE_NONE,
                 'returnHistory' => [],
+                'returnItems' => [],
+                'returnFormState' => '',
             ];
         }
 
@@ -1616,6 +1622,10 @@ class Packetery extends CarrierModule
             'returnFlashPending' => ($flash === 'pending'),
             'returnFlashExists' => ($flash === 'exists'),
             'returnFlashConsent' => ($flash === 'consent'),
+            'returnFlashItems' => ($flash === 'items'),
+            'returnFlashLimit' => ($flash === 'limit'),
+            'returnFlashSelection' => ($flash === 'selection'),
+            'returnFlashStale' => ($flash === 'stale'),
             'returnFlashError' => ($flash === 'error'),
             'consentTermsTag' => $consentProvider->getTermsLinkOpenTag($iso),
             'consentPrivacyTag' => $consentProvider->getPrivacyPolicyLinkOpenTag($iso),

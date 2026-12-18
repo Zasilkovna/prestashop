@@ -418,6 +418,79 @@ class ClaimRequestFactoryTest extends TestCase
         $this->assertSame(self::COUNTRY, $data['consignCountry']);
     }
 
+    public function testCreateWithItemsSendsTheValueOfTheReturnedItems(): void
+    {
+        \Configuration::set(ConfigHelper::KEY_ESHOP_ID, self::ESHOP_ID);
+        \Order::loadFixture(
+            self::ORDER_ID,
+            [
+                'id_address_delivery' => self::ADDRESS_ID,
+                'customer' => new \Customer(self::EMAIL),
+                'products' => [
+                    ['id_order_detail' => 101, 'unit_price_tax_incl' => '100.00'],
+                    ['id_order_detail' => 102, 'unit_price_tax_incl' => '30.50'],
+                ],
+            ]
+        );
+        \Address::loadFixture(self::ADDRESS_ID, ['phone_mobile' => self::PHONE_MOBILE]);
+
+        $orderRepository = $this->createStub(OrderRepository::class);
+        $orderRepository->method('getOrderWithCountry')->willReturn(['ps_country' => self::COUNTRY]);
+
+        // the returned items' value is converted like the order total, the order total itself is not used
+        $orderExporter = $this->createMock(OrderExporter::class);
+        $orderExporter->expects($this->never())->method('findCurrencyAndTotalValue');
+        $orderExporter->expects($this->once())->method('findCurrencyAndValue')
+            ->with($this->isInstanceOf(\Order::class), ['ps_country' => self::COUNTRY], 161.0)
+            ->willReturn([self::CURRENCY, 161.0]);
+
+        $orderNumberResolver = $this->createStub(OrderNumberResolver::class);
+        $orderNumberResolver->method('getPreferredOrderNumber')->willReturn(self::ORDER_NUMBER);
+
+        $data = (new ClaimRequestFactory($orderRepository, $orderExporter, $orderNumberResolver))
+            ->create(self::ORDER_ID, null, null, [101 => 1, 102 => 2])
+            ->getSubmittableData();
+
+        $this->assertSame(161.0, $data['value']);
+        $this->assertSame(self::CURRENCY, $data['currency']);
+    }
+
+    /**
+     * @param array<int, int> $items
+     */
+    #[DataProvider('itemsValueProvider')]
+    public function testCalculateItemsValue(array $items, float $expectedValue): void
+    {
+        $orderProducts = [
+            ['id_order_detail' => '101', 'unit_price_tax_incl' => '100.00'],
+            ['id_order_detail' => '102', 'unit_price_tax_incl' => '30.50'],
+        ];
+
+        $this->assertSame($expectedValue, $this->factory()->calculateItemsValue($orderProducts, $items));
+    }
+
+    /**
+     * @return array<string, array{array<int, int>, float}>
+     */
+    public static function itemsValueProvider(): array
+    {
+        return [
+            'one unit of one line' => [[101 => 1], 100.0],
+            'quantity counts' => [[102 => 2], 61.0],
+            'several lines' => [[101 => 2, 102 => 1], 230.5],
+        ];
+    }
+
+    public function testCalculateItemsValueRejectsAnItemOutsideTheOrder(): void
+    {
+        try {
+            $this->factory()->calculateItemsValue([['id_order_detail' => '101', 'unit_price_tax_incl' => '100.00']], [999 => 1]);
+            $this->fail('Expected ClaimRequestException was not thrown.');
+        } catch (ClaimRequestException $exception) {
+            $this->assertSame(ClaimFault::VALUE_UNRESOLVED, $exception->getFaultCode());
+        }
+    }
+
     public function testCreateRejectsUnloadedOrder(): void
     {
         // no Order fixture loaded -> the order object is not loaded

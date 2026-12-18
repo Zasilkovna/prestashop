@@ -15,7 +15,11 @@ use Packetery\Order\ClaimSubmitter;
 use Packetery\Order\ReturnSubmissionResult;
 use Packetery\Returns\CustomerReturnSectionProvider;
 use Packetery\Returns\ReturnConsentProvider;
+use Packetery\Returns\ReturnEligibility;
 use Packetery\Returns\ReturnEntity;
+use Packetery\Returns\ReturnItemOption;
+use Packetery\Returns\ReturnItemSelectionParser;
+use Packetery\Returns\ReturnSettingsFactory;
 
 /**
  * Customer return front controller.
@@ -41,11 +45,18 @@ class PacketeryReturnModuleFrontController extends ModuleFrontController
     private $guestEmail = '';
     /** @var string */
     private $guestPhone = '';
-    /** @var list<array{claimId: string, claimPassword: string|null, status: string, trackingUrl: string, dateAdd: string}> all returns of the looked-up order, newest first */
+    /** @var list<array{claimId: string, claimPassword: string|null, status: string, trackingUrl: string, dateAdd: string, items: Packetery\Returns\ReturnItem[]}> all returns of the looked-up order, newest first */
     private $guestHistory = [];
+    /** @var ReturnItemOption[] order lines offered in the confirm form */
+    private $guestItems = [];
+    /** @var string */
+    private $guestFormState = '';
 
     /** @var bool */
     private $guestJustCreated = false;
+
+    /** @var bool the just created return waits for the e-shop's approval */
+    private $guestJustCreatedPending = false;
 
     /** @var bool */
     private $guestCreateAttempted = false;
@@ -101,8 +112,9 @@ class PacketeryReturnModuleFrontController extends ModuleFrontController
         }
 
         try {
-            // STATE_FORM = eligible and no active return yet; guards eligibility and a duplicate on re-POST
-            $state = $this->buildSection($orderId)['returnState'];
+            // STATE_FORM = eligible with items left to return; the form state below guards a duplicate on re-POST
+            $section = $this->buildSection($orderId);
+            $state = $section['returnState'];
             if ($state !== CustomerReturnSectionProvider::STATE_FORM) {
                 $existing = in_array($state, [CustomerReturnSectionProvider::STATE_CREATED, CustomerReturnSectionProvider::STATE_PENDING], true);
                 $this->redirectToOrderDetail($orderId, $existing ? 'exists' : 'error');
@@ -117,7 +129,32 @@ class PacketeryReturnModuleFrontController extends ModuleFrontController
                 return;
             }
 
-            $result = $this->createReturn($orderId);
+            if (!$this->isFormCurrent($section['returnFormState'])) {
+                $this->redirectToOrderDetail($orderId, 'stale');
+
+                return;
+            }
+
+            $selection = $this->parseItemSelection($section['returnItems']);
+            if ($selection === []) {
+                $this->redirectToOrderDetail($orderId, 'items');
+
+                return;
+            }
+
+            if ($selection === null) {
+                $this->redirectToOrderDetail($orderId, 'selection');
+
+                return;
+            }
+
+            if (!$this->isSelectionWithinCaps($section['returnItems'], $selection)) {
+                $this->redirectToOrderDetail($orderId, 'limit');
+
+                return;
+            }
+
+            $result = $this->createReturn($orderId, $selection);
         } catch (Exception $exception) {
             $this->redirectToOrderDetail($orderId, 'error');
 
@@ -181,17 +218,27 @@ class PacketeryReturnModuleFrontController extends ModuleFrontController
         try {
             $section = $this->buildSection($orderId);
 
-            // create only from the form state (eligible, no active return); guards a duplicate on re-POST
+            // create only from the form state (eligible, items left to return); isFormCurrent() guards a duplicate on re-POST
             if ($this->guestCreateAttempted && $section['returnState'] === CustomerReturnSectionProvider::STATE_FORM) {
                 // legal consent is mandatory: without it no return is created, not even a pending one
+                $selection = $this->parseItemSelection($section['returnItems']);
                 if (!$this->isConsentGiven()) {
                     $this->guestError = $this->getModule()->l('You must agree to the Terms of Service and the Privacy Policy to create a return.', 'return');
+                } elseif (!$this->isFormCurrent($section['returnFormState'])) {
+                    $this->guestError = $this->getModule()->l('The returns of this order have changed in the meantime. Check the form and submit it again.', 'return');
+                } elseif ($selection === []) {
+                    $this->guestError = $this->getModule()->l('Select at least one item to return.', 'return');
+                } elseif ($selection === null) {
+                    $this->guestError = $this->getModule()->l('The selected goods can no longer be returned. Check your selection.', 'return');
+                } elseif (!$this->isSelectionWithinCaps($section['returnItems'], $selection)) {
+                    $this->guestError = $this->getModule()->l('The selected goods exceed the maximum value or weight of a return. Select fewer items.', 'return');
                 } else {
-                    $result = $this->createReturn($orderId);
+                    $result = $this->createReturn($orderId, $selection);
                     if ($result->isError()) {
                         $this->guestError = $this->getModule()->l('The return could not be created. Please check your e-mail and phone number and try again, or contact the e-shop.', 'return');
                     } else {
                         $this->guestJustCreated = true;
+                        $this->guestJustCreatedPending = $result->isPending();
                     }
                 }
                 $section = $this->buildSection($orderId);
@@ -204,11 +251,13 @@ class PacketeryReturnModuleFrontController extends ModuleFrontController
     }
 
     /**
-     * @param array{returnState: string, returnHistory: list<array{claimId: string, claimPassword: string|null, status: string, trackingUrl: string, dateAdd: string}>} $section
+     * @param array{returnState: string, returnHistory: list<array{claimId: string, claimPassword: string|null, status: string, trackingUrl: string, dateAdd: string, items: Packetery\Returns\ReturnItem[]}>, returnItems: ReturnItemOption[], returnFormState: string} $section
      */
     private function applyGuestView(array $section): void
     {
         $this->guestHistory = $section['returnHistory'];
+        $this->guestItems = $section['returnItems'];
+        $this->guestFormState = $section['returnFormState'];
 
         if ($section['returnState'] === CustomerReturnSectionProvider::STATE_CREATED) {
             $this->guestView = 'created';
@@ -248,7 +297,10 @@ class PacketeryReturnModuleFrontController extends ModuleFrontController
             'guestEmail' => $this->guestEmail,
             'guestPhone' => $this->guestPhone,
             'guestHistory' => $this->guestHistory,
+            'guestItems' => $this->guestItems,
+            'guestFormState' => $this->guestFormState,
             'guestJustCreated' => $this->guestJustCreated,
+            'guestJustCreatedPending' => $this->guestJustCreatedPending,
             'guestCreateAttempted' => $this->guestCreateAttempted,
             'returnActionUrl' => $this->context->link->getModuleLink(Packetery::MODULE_SLUG, 'return'),
             'returnToken' => Tools::getToken(false),
@@ -258,7 +310,7 @@ class PacketeryReturnModuleFrontController extends ModuleFrontController
     }
 
     /**
-     * @return array{returnState: string, returnHistory: list<array{claimId: string, claimPassword: string|null, status: string, trackingUrl: string, dateAdd: string}>}
+     * @return array{returnState: string, returnHistory: list<array{claimId: string, claimPassword: string|null, status: string, trackingUrl: string, dateAdd: string, items: Packetery\Returns\ReturnItem[]}>, returnItems: ReturnItemOption[], returnFormState: string}
      *
      * @throws Packetery\Exceptions\DatabaseException
      * @throws PrestaShopException
@@ -274,9 +326,11 @@ class PacketeryReturnModuleFrontController extends ModuleFrontController
      * e-mail is rejected, a blank phone is dropped. The factory falls back to the order contact only on
      * a null override, which happens on the approval path (pending rows store a blank contact as NULL).
      *
+     * @param array<int, int> $selection quantities keyed by id_order_detail
+     *
      * @throws Packetery\Exceptions\DatabaseException
      */
-    private function createReturn(int $orderId): ReturnSubmissionResult
+    private function createReturn(int $orderId, array $selection): ReturnSubmissionResult
     {
         $email = trim((string) Tools::getValue('packetery_email'));
         $phone = trim((string) Tools::getValue('packetery_phone'));
@@ -284,7 +338,34 @@ class PacketeryReturnModuleFrontController extends ModuleFrontController
         $consentGivenAt = (new DateTimeImmutable('now'))->format('Y-m-d H:i:s');
 
         return $this->getModule()->diContainer->get(ClaimSubmitter::class)
-            ->submit($orderId, ReturnEntity::SOURCE_CUSTOMER, $email, $phone, $consentGivenAt, $this->currentLanguageIso());
+            ->submit($orderId, ReturnEntity::SOURCE_CUSTOMER, $email, $phone, $consentGivenAt, $this->currentLanguageIso(), $selection);
+    }
+
+    /**
+     * @param ReturnItemOption[] $options
+     *
+     * @return array<int, int>|null
+     */
+    private function parseItemSelection(array $options): ?array
+    {
+        return $this->getModule()->diContainer->get(ReturnItemSelectionParser::class)
+            ->parse($options, Tools::getValue('packetery_return_items'));
+    }
+
+    /**
+     * @param ReturnItemOption[] $options
+     * @param array<int, int> $selection
+     */
+    private function isSelectionWithinCaps(array $options, array $selection): bool
+    {
+        $settings = $this->getModule()->diContainer->get(ReturnSettingsFactory::class)->fromConfig();
+
+        return $this->getModule()->diContainer->get(ReturnEligibility::class)->isSelectionWithinCaps($settings, $options, $selection);
+    }
+
+    private function isFormCurrent(string $formState): bool
+    {
+        return (string) Tools::getValue('packetery_return_state') === $formState;
     }
 
     private function isConsentGiven(): bool

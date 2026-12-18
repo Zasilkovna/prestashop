@@ -1,4 +1,4 @@
-3.5.0  - Added: Customer returns via Packeta – configurable eligibility, registered and guest flows for Packeta and non-Packeta orders, and an admin returns page with an optional approval step.
+3.5.0  - Added: Customer returns via Packeta – registered and guest customers can return selected items and quantities from Packeta and non-Packeta orders, with configurable eligibility and an admin returns page with an optional approval step.
        - Added: Log Packeta widget parameters to the developers console.
        - Updated: Modified validation and display of warnings in the module manager.
        - Updated: Packetery configuration section divided into two tabs.

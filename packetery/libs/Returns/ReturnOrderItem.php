@@ -19,6 +19,12 @@ if (!defined('_PS_VERSION_')) {
  */
 class ReturnOrderItem
 {
+    /** @var int */
+    private $orderDetailId;
+
+    /** @var string */
+    private $name;
+
     /** @var float */
     private $value;
 
@@ -37,13 +43,32 @@ class ReturnOrderItem
     /**
      * @param int[] $categoryIds
      */
-    public function __construct(float $value, float $weight, int $quantity, array $categoryIds, bool $virtual)
-    {
+    public function __construct(
+        int $orderDetailId,
+        string $name,
+        float $value,
+        float $weight,
+        int $quantity,
+        array $categoryIds,
+        bool $virtual
+    ) {
+        $this->orderDetailId = $orderDetailId;
+        $this->name = $name;
         $this->value = $value;
         $this->weight = $weight;
         $this->quantity = $quantity;
         $this->categoryIds = $categoryIds;
         $this->virtual = $virtual;
+    }
+
+    public function getOrderDetailId(): int
+    {
+        return $this->orderDetailId;
+    }
+
+    public function getName(): string
+    {
+        return $this->name;
     }
 
     public function getValue(): float

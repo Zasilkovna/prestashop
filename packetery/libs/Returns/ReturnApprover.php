@@ -28,11 +28,14 @@ class ReturnApprover
     private $apiSender;
     /** @var ReturnRepository */
     private $returnRepository;
+    /** @var ReturnItemRepository */
+    private $returnItemRepository;
 
-    public function __construct(ClaimApiSender $apiSender, ReturnRepository $returnRepository)
+    public function __construct(ClaimApiSender $apiSender, ReturnRepository $returnRepository, ReturnItemRepository $returnItemRepository)
     {
         $this->apiSender = $apiSender;
         $this->returnRepository = $returnRepository;
+        $this->returnItemRepository = $returnItemRepository;
     }
 
     /**
@@ -45,9 +48,10 @@ class ReturnApprover
             return ReturnSubmissionResult::error();
         }
 
-        // build the claim from the contact the customer entered when the pending return was created;
+        // build the claim from the contact and items the customer entered when the pending return was created;
         // on any fault the return stays pending (status untouched) so the e-shop can retry
-        $response = $this->apiSender->send($return->getIdOrder(), $return->getEmail(), $return->getPhone());
+        $items = $this->returnItemRepository->getQuantitiesByReturnId($idReturn);
+        $response = $this->apiSender->send($return->getIdOrder(), $return->getEmail(), $return->getPhone(), $items !== [] ? $items : null);
 
         return ClaimApiSender::finalize($response, function () use ($idReturn, $response): void {
             $this->returnRepository->setClaimApproved($idReturn, (string) $response->getId(), $response->getPassword());

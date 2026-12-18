@@ -15,6 +15,7 @@ use Packetery\Order\ClaimSubmitter;
 use Packetery\Response\CreateClaimResponse;
 use Packetery\Returns\ReturnApprovalPolicy;
 use Packetery\Returns\ReturnEntity;
+use Packetery\Returns\ReturnItemRepository;
 use Packetery\Returns\ReturnRepository;
 use PHPUnit\Framework\TestCase;
 
@@ -23,6 +24,8 @@ class ClaimSubmitterTest extends TestCase
     private const ORDER_ID = 42;
     private const CLAIM_ID = 'Z9012';
     private const CLAIM_PASSWORD = 'secret';
+    private const RETURN_ID = 7;
+    private const ITEMS = [101 => 2, 102 => 1];
 
     public function testCustomerReturnNeedingApprovalIsStoredPendingWithoutApiCall(): void
     {
@@ -35,19 +38,26 @@ class ClaimSubmitterTest extends TestCase
             ->expects($this->once())
             ->method('insertPending')
             ->with(self::ORDER_ID, ReturnEntity::SOURCE_CUSTOMER, 'buyer@example.com', '777888999')
-            ->willReturn(true);
+            ->willReturn(self::RETURN_ID);
         $returnRepository->expects($this->never())->method('insert');
 
-        $result = $this->submitter($apiSender, $returnRepository, $this->policy(true))
-            ->submit(self::ORDER_ID, ReturnEntity::SOURCE_CUSTOMER, 'buyer@example.com', '777888999');
+        // the selected items are stored with the pending return
+        $returnItemRepository = $this->createMock(ReturnItemRepository::class);
+        $returnItemRepository->expects($this->once())->method('insertItems')->with(self::RETURN_ID, self::ITEMS);
+
+        $result = $this->submitter($apiSender, $returnRepository, $this->policy(true), $returnItemRepository)
+            ->submit(self::ORDER_ID, ReturnEntity::SOURCE_CUSTOMER, 'buyer@example.com', '777888999', null, null, self::ITEMS);
 
         $this->assertTrue($result->isPending());
     }
 
     public function testCustomerReturnIsCreatedWhenNoApprovalNeeded(): void
     {
-        $apiSender = $this->createStub(ClaimApiSender::class);
-        $apiSender->method('send')->willReturn($this->successResponse());
+        // the claim is built from the selected items only
+        $apiSender = $this->createMock(ClaimApiSender::class);
+        $apiSender->expects($this->once())->method('send')
+            ->with(self::ORDER_ID, null, null, self::ITEMS)
+            ->willReturn($this->successResponse());
 
         // the source passed to submit() is the one persisted
         $returnRepository = $this->createMock(ReturnRepository::class);
@@ -61,11 +71,14 @@ class ClaimSubmitterTest extends TestCase
                 ReturnEntity::STATUS_CREATED,
                 ReturnEntity::SOURCE_CUSTOMER
             )
-            ->willReturn(true);
+            ->willReturn(self::RETURN_ID);
         $returnRepository->expects($this->never())->method('insertPending');
 
-        $result = $this->submitter($apiSender, $returnRepository, $this->policy(false))
-            ->submit(self::ORDER_ID, ReturnEntity::SOURCE_CUSTOMER);
+        $returnItemRepository = $this->createMock(ReturnItemRepository::class);
+        $returnItemRepository->expects($this->once())->method('insertItems')->with(self::RETURN_ID, self::ITEMS);
+
+        $result = $this->submitter($apiSender, $returnRepository, $this->policy(false), $returnItemRepository)
+            ->submit(self::ORDER_ID, ReturnEntity::SOURCE_CUSTOMER, null, null, null, null, self::ITEMS);
 
         $this->assertTrue($result->isCreated());
     }
@@ -86,14 +99,18 @@ class ClaimSubmitterTest extends TestCase
                 ReturnEntity::STATUS_CREATED,
                 ReturnEntity::SOURCE_ADMIN
             )
-            ->willReturn(true);
+            ->willReturn(self::RETURN_ID);
         $returnRepository->expects($this->never())->method('insertPending');
 
         // admin returns bypass approval entirely
         $policy = $this->createMock(ReturnApprovalPolicy::class);
         $policy->expects($this->never())->method('needsApproval');
 
-        $result = $this->submitter($apiSender, $returnRepository, $policy)
+        // an admin return covers the whole order, so it stores no item rows
+        $returnItemRepository = $this->createMock(ReturnItemRepository::class);
+        $returnItemRepository->expects($this->never())->method('insertItems');
+
+        $result = $this->submitter($apiSender, $returnRepository, $policy, $returnItemRepository)
             ->submit(self::ORDER_ID, ReturnEntity::SOURCE_ADMIN);
 
         $this->assertTrue($result->isCreated());
@@ -159,8 +176,14 @@ class ClaimSubmitterTest extends TestCase
     private function submitter(
         ClaimApiSender $apiSender,
         ReturnRepository $returnRepository,
-        ReturnApprovalPolicy $approvalPolicy
+        ReturnApprovalPolicy $approvalPolicy,
+        ?ReturnItemRepository $returnItemRepository = null
     ): ClaimSubmitter {
-        return new ClaimSubmitter($apiSender, $returnRepository, $approvalPolicy);
+        return new ClaimSubmitter(
+            $apiSender,
+            $returnRepository,
+            $approvalPolicy,
+            $returnItemRepository ?? $this->createStub(ReturnItemRepository::class)
+        );
     }
 }

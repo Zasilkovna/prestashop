@@ -76,21 +76,21 @@ class ReturnSettingsFormService extends AbstractFormService
                 ConfigHelper::KEY_RETURNS_EXCLUDE_VIRTUAL,
                 $this->module->l('Exclude virtual products from returns', 'returnsettingsformservice'),
                 (int) ReturnSettingsFactory::DEFAULT_EXCLUDE_VIRTUAL,
-                $this->module->l('When enabled, orders that contain a virtual product cannot be returned.', 'returnsettingsformservice')
+                $this->module->l('When enabled, virtual products cannot be returned.', 'returnsettingsformservice')
             ),
             ConfigHelper::KEY_RETURNS_MAX_ITEM_VALUE => [
                 'type' => 'text',
-                'label' => $this->module->l('Maximum order value for returns', 'returnsettingsformservice'),
+                'label' => $this->module->l('Maximum value of a return', 'returnsettingsformservice'),
                 'name' => ConfigHelper::KEY_RETURNS_MAX_ITEM_VALUE,
                 'required' => false,
-                'desc' => $this->module->l('Orders whose total value exceeds this cannot be returned. Leave empty for no limit.', 'returnsettingsformservice'),
+                'desc' => $this->module->l('The goods selected for one return must not exceed this value. Leave empty for no limit.', 'returnsettingsformservice'),
             ],
             ConfigHelper::KEY_RETURNS_MAX_ITEM_WEIGHT => [
                 'type' => 'text',
-                'label' => $this->module->l('Maximum total weight in kg for returns', 'returnsettingsformservice'),
+                'label' => $this->module->l('Maximum weight of a return in kg', 'returnsettingsformservice'),
                 'name' => ConfigHelper::KEY_RETURNS_MAX_ITEM_WEIGHT,
                 'required' => false,
-                'desc' => $this->module->l('Orders whose total weight exceeds this cannot be returned. Leave empty for no limit.', 'returnsettingsformservice'),
+                'desc' => $this->module->l('The goods selected for one return must not exceed this weight. Leave empty for no limit.', 'returnsettingsformservice'),
             ],
             ConfigHelper::KEY_RETURNS_ALLOWED_GROUPS => [
                 'type' => 'checkbox',
@@ -133,7 +133,7 @@ class ReturnSettingsFormService extends AbstractFormService
                 'label' => $this->module->l('Categories excluded from returns', 'returnsettingsformservice'),
                 'name' => self::CATEGORY_TREE_NAME,
                 'required' => false,
-                'desc' => $this->module->l('Orders that contain an item from the selected categories cannot be returned.', 'returnsettingsformservice'),
+                'desc' => $this->module->l('Products from the selected categories cannot be returned.', 'returnsettingsformservice'),
                 'tree' => [
                     'id' => self::CATEGORY_TREE_NAME,
                     // Tree search off: jstree search assets are not loaded here and Enter would submit the form.

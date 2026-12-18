@@ -90,7 +90,7 @@ class ReturnOrderDetailHandler
      */
     private function handleCreate(array $messages, int $orderId): array
     {
-        if (!$this->creationGate->canCreate($orderId)) {
+        if (!$this->creationGate->canCreateWholeOrder($orderId)) {
             // server-side gate: the button is hidden in this state, so this is a forged/stale call
             $messages[] = ['text' => $this->module->l('The return could not be created.', 'returnorderdetailhandler'), 'class' => 'danger'];
 

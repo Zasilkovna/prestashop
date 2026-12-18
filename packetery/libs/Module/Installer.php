@@ -16,6 +16,7 @@ use Packetery\Exceptions\DatabaseException;
 use Packetery\Log\LogRepository;
 use Packetery\PacketTracking\PacketTrackingRepository;
 use Packetery\Product\ProductAttributeRepository;
+use Packetery\Returns\ReturnItemRepository;
 use Packetery\Returns\ReturnRepository;
 use Packetery\Tools\ConfigHelper;
 use Packetery\Tools\DbTools;
@@ -282,6 +283,10 @@ class Installer
         $returnRepository = $this->module->diContainer->get(ReturnRepository::class);
         $sql[] = $returnRepository->getDropTableSql();
         $sql[] = $returnRepository->getCreateTableSql();
+
+        $returnItemRepository = $this->module->diContainer->get(ReturnItemRepository::class);
+        $sql[] = $returnItemRepository->getDropTableSql();
+        $sql[] = $returnItemRepository->getCreateTableSql();
 
         if (!$this->dbTools->executeQueries($sql, $this->getExceptionRaisedText(), true)) {
             return false;

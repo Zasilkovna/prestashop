@@ -15,6 +15,7 @@ if (!defined('_PS_VERSION_')) {
 use Packetery\Exceptions\DatabaseException;
 use Packetery\Returns\ReturnApprovalPolicy;
 use Packetery\Returns\ReturnEntity;
+use Packetery\Returns\ReturnItemRepository;
 use Packetery\Returns\ReturnRepository;
 
 /**
@@ -32,15 +33,19 @@ class ClaimSubmitter
     private $returnRepository;
     /** @var ReturnApprovalPolicy */
     private $approvalPolicy;
+    /** @var ReturnItemRepository */
+    private $returnItemRepository;
 
     public function __construct(
         ClaimApiSender $apiSender,
         ReturnRepository $returnRepository,
-        ReturnApprovalPolicy $approvalPolicy
+        ReturnApprovalPolicy $approvalPolicy,
+        ReturnItemRepository $returnItemRepository
     ) {
         $this->apiSender = $apiSender;
         $this->returnRepository = $returnRepository;
         $this->approvalPolicy = $approvalPolicy;
+        $this->returnItemRepository = $returnItemRepository;
     }
 
     /**
@@ -50,6 +55,7 @@ class ClaimSubmitter
      * @param string|null $consentGivenAt when the customer confirmed the consent (customer flow only),
      *                                    as 'Y-m-d H:i:s'; captured at form submission, not at insert
      * @param string|null $consentLanguage ISO code the customer confirmed the consent in (customer flow only)
+     * @param array<int, int>|null $items quantities selected by the customer keyed by id_order_detail (null = whole order)
      *
      * @throws DatabaseException
      */
@@ -59,19 +65,23 @@ class ClaimSubmitter
         ?string $email = null,
         ?string $phone = null,
         ?string $consentGivenAt = null,
-        ?string $consentLanguage = null
+        ?string $consentLanguage = null,
+        ?array $items = null
     ): ReturnSubmissionResult {
         if ($source === ReturnEntity::SOURCE_CUSTOMER && $this->approvalPolicy->needsApproval($orderId)) {
-            // not sent to Packeta yet; keep the entered contact so approval can build the claim from it
-            $this->returnRepository->insertPending($orderId, $source, $email, $phone, $consentGivenAt, $consentLanguage);
+            // not sent to Packeta yet; keep the entered contact and items so approval can build the claim from them
+            $idReturn = $this->returnRepository->insertPending($orderId, $source, $email, $phone, $consentGivenAt, $consentLanguage);
+            if ($items !== null) {
+                $this->returnItemRepository->insertItems($idReturn, $items);
+            }
 
             return ReturnSubmissionResult::pending();
         }
 
-        $response = $this->apiSender->send($orderId, $email, $phone);
+        $response = $this->apiSender->send($orderId, $email, $phone, $items);
 
-        return ClaimApiSender::finalize($response, function () use ($orderId, $response, $source, $consentGivenAt, $consentLanguage): void {
-            $this->returnRepository->insert(
+        return ClaimApiSender::finalize($response, function () use ($orderId, $response, $source, $consentGivenAt, $consentLanguage, $items): void {
+            $idReturn = $this->returnRepository->insert(
                 $orderId,
                 (string) $response->getId(),
                 $response->getPassword(),
@@ -80,6 +90,9 @@ class ClaimSubmitter
                 $consentGivenAt,
                 $consentLanguage
             );
+            if ($items !== null) {
+                $this->returnItemRepository->insertItems($idReturn, $items);
+            }
         });
     }
 }

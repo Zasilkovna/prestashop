@@ -15,6 +15,7 @@
                 <tr>
                     <th>{l s='Return number' mod='packetery'}</th>
                     <th>{l s='Consignment code' mod='packetery'}</th>
+                    <th>{l s='Goods' mod='packetery'}</th>
                     <th>{l s='Status' mod='packetery'}</th>
                     <th>{l s='Created' mod='packetery'}</th>
                     <th></th>
@@ -31,6 +32,7 @@
                             {/if}
                         </td>
                         <td>{$return.claim_password|escape:'htmlall':'UTF-8'}</td>
+                        <td>{include file="module:packetery/views/templates/hook/_returnItemsList.tpl" items=$return.items}</td>
                         <td>{include file="module:packetery/views/templates/hook/_returnStatusLabel.tpl" status=$return.status}</td>
                         <td>{$return.date_add|escape:'htmlall':'UTF-8'}</td>
                         <td>

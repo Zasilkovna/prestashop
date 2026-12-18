@@ -28,6 +28,7 @@ use Packetery\Order\Tracking;
 use Packetery\PacketTracking\PacketStatus;
 use Packetery\PacketTracking\PacketStatusFactory;
 use Packetery\PacketTracking\PacketTrackingRepository;
+use Packetery\Returns\ReturnCreationGate;
 use Packetery\Returns\ReturnEntity;
 use Packetery\Returns\ReturnRepository;
 use Packetery\Tools\ConfigHelper;
@@ -39,6 +40,7 @@ class PacketeryOrderGridController extends ModuleAdminController
     public const ACTION_BULK_COLLECTION_PRINT = 'bulkCollectionPrint';
     public const ACTION_CREATE_CLAIM = 'createClaim';
     public const ACTION_CANCEL_CLAIM = 'cancelClaim';
+    private const ACTION_RETURNS_IN_ORDER_DETAIL = 'returnsInOrderDetail';
 
     /**
      * Filter key of the "Tracking number" search box; the actual filtering happens in processFilter().
@@ -490,34 +492,17 @@ class PacketeryOrderGridController extends ModuleAdminController
         $module = $this->getModule();
         $orderId = (int) Tools::getValue('id_order');
 
-        /** @var OrderRepository $orderRepository */
-        $orderRepository = $module->diContainer->get(OrderRepository::class);
-        /** @var PacketTrackingRepository $packetTrackingRepository */
-        $packetTrackingRepository = $module->diContainer->get(PacketTrackingRepository::class);
-        /** @var ClaimEligibility $claimEligibility */
-        $claimEligibility = $module->diContainer->get(ClaimEligibility::class);
         /** @var ReturnRepository $returnRepository */
         $returnRepository = $module->diContainer->get(ReturnRepository::class);
-
-        $orderData = $orderRepository->getOrderWithCountry($orderId);
-        $trackingNumber = $orderData['tracking_number'] ?? null;
-        $lastStatusCode = $trackingNumber !== null
-            ? $packetTrackingRepository->getLastStatusCodeByOrderAndPacketId($orderId, $trackingNumber)
-            : null;
-        $deliveryCountry = $orderData['ps_country'] ?? null;
-        $activeReturn = $returnRepository->getActiveByOrderId($orderId);
-        $existingClaimId = $activeReturn !== null ? $activeReturn->getClaimId() : null;
+        /** @var ReturnCreationGate $returnCreationGate */
+        $returnCreationGate = $module->diContainer->get(ReturnCreationGate::class);
 
         $errorMessage = $this->module->l('The return could not be created.', 'packeteryordergridcontroller');
 
         if (
             !$this->isOrderInShopContext($orderId)
-            || !$claimEligibility->canCreateClaim(
-                $trackingNumber,
-                $lastStatusCode,
-                $deliveryCountry,
-                $existingClaimId
-            )
+            || $returnRepository->getActiveByOrderId($orderId) !== null
+            || !$returnCreationGate->canCreateWholeOrder($orderId)
         ) {
             // server-side gate: the icon is hidden in this state, so this is a forged/stale call
             $this->errors[] = $errorMessage;
@@ -573,6 +558,7 @@ class PacketeryOrderGridController extends ModuleAdminController
         if (
             !$this->isOrderInShopContext($orderId)
             || $activeReturn === null
+            || $this->hasMultipleCreatedReturns($orderId)
             || !$claimEligibility->canCancelClaim($existingClaimId)
         ) {
             // server-side gate: the icon is hidden in this state, so this is a forged/stale call
@@ -1106,8 +1092,6 @@ class PacketeryOrderGridController extends ModuleAdminController
                 $title = $this->module->l('Cancel Packet', 'packeteryordergridcontroller');
                 $links[$action] = $this->getActionLinkHtml($orderId, $action, $title, $iconClass);
             }
-
-            $links += $this->getClaimActionLinks($orderId, $orderData, $lastStatusCode);
         } else {
             $action = 'submit';
             $iconClass = 'icon-send';
@@ -1115,27 +1099,35 @@ class PacketeryOrderGridController extends ModuleAdminController
             $links[$action] = $this->getActionLinkHtml($orderId, $action, $title, $iconClass);
         }
 
-        return $links;
+        return $links + $this->getClaimActionLinks($orderId);
     }
 
     /**
-     * @param array $orderData packetery_order row
-     * @param int|null $lastStatusCode
-     *
-     * @return array
+     * Creating a return follows the same rule as the order detail (ReturnCreationGate), not the packet status.
      */
-    private function getClaimActionLinks(int $orderId, array $orderData, ?int $lastStatusCode): array
+    private function getClaimActionLinks(int $orderId): array
     {
         $module = $this->getModule();
+
+        // the row actions handle a single return; several are managed one by one in the order detail
+        if ($this->hasMultipleCreatedReturns($orderId)) {
+            return [
+                self::ACTION_RETURNS_IN_ORDER_DETAIL => $this->renderLink(
+                    $this->getModule()->getAdminLink('AdminOrders', ['id_order' => $orderId, 'vieworder' => true]),
+                    $this->module->l('The order has more returns. Manage them in the order detail.', 'packeteryordergridcontroller'),
+                    'icon-reply',
+                    'btn btn-sm label-tooltip text-muted'
+                ),
+            ];
+        }
 
         /** @var ClaimEligibility $claimEligibility */
         $claimEligibility = $module->diContainer->get(ClaimEligibility::class);
         /** @var ReturnRepository $returnRepository */
         $returnRepository = $module->diContainer->get(ReturnRepository::class);
         $activeReturn = $returnRepository->getActiveByOrderId($orderId);
-        $claimId = $activeReturn !== null ? $activeReturn->getClaimId() : null;
 
-        if ($claimEligibility->canCancelClaim($claimId)) {
+        if ($activeReturn !== null && $claimEligibility->canCancelClaim($activeReturn->getClaimId())) {
             return [
                 self::ACTION_CANCEL_CLAIM => $this->getActionLinkHtml(
                     $orderId,
@@ -1147,23 +1139,7 @@ class PacketeryOrderGridController extends ModuleAdminController
             ];
         }
 
-        if ($lastStatusCode !== PacketStatus::DELIVERED) {
-            return [];
-        }
-
-        /** @var OrderRepository $orderRepository */
-        $orderRepository = $module->diContainer->get(OrderRepository::class);
-        $orderWithCountry = $orderRepository->getOrderWithCountry($orderId);
-        $deliveryCountry = $orderWithCountry['ps_country'] ?? null;
-
-        if (
-            $claimEligibility->canCreateClaim(
-                $orderData['tracking_number'],
-                $lastStatusCode,
-                $deliveryCountry,
-                $claimId
-            )
-        ) {
+        if ($activeReturn === null && $this->canCreateWholeOrderReturn($orderId)) {
             return [
                 self::ACTION_CREATE_CLAIM => $this->getActionLinkHtml(
                     $orderId,
@@ -1190,6 +1166,11 @@ class PacketeryOrderGridController extends ModuleAdminController
     ): string {
         $href = $this->getModule()->getAdminLink('PacketeryOrderGrid', ['id_order' => $orderId, 'action' => $action]);
 
+        return $this->renderLink($href, $title, $iconClass, 'btn btn-sm label-tooltip', $confirmMessage);
+    }
+
+    private function renderLink(string $href, string $title, string $iconClass, string $class, string $confirmMessage = ''): string
+    {
         $smarty = $this->getModule()->getContext()->smarty;
         $template = $smarty->createTemplate(
             __DIR__ . '/../../views/templates/admin/grid/link.tpl',
@@ -1197,12 +1178,33 @@ class PacketeryOrderGridController extends ModuleAdminController
                 'linkUrl' => $href,
                 'title' => $title,
                 'icon' => $iconClass,
-                'class' => 'btn btn-sm label-tooltip',
+                'class' => $class,
                 'confirmMessage' => $confirmMessage,
             ]
         );
 
         return $template->fetch();
+    }
+
+    private function canCreateWholeOrderReturn(int $orderId): bool
+    {
+        /** @var ReturnCreationGate $returnCreationGate */
+        $returnCreationGate = $this->getModule()->diContainer->get(ReturnCreationGate::class);
+
+        // the list renders every row: an order that cannot be loaded only loses its return icon
+        try {
+            return $returnCreationGate->canCreateWholeOrder($orderId);
+        } catch (Exception $exception) {
+            return false;
+        }
+    }
+
+    private function hasMultipleCreatedReturns(int $orderId): bool
+    {
+        /** @var ReturnRepository $returnRepository */
+        $returnRepository = $this->getModule()->diContainer->get(ReturnRepository::class);
+
+        return $returnRepository->countCreatedByOrderId($orderId) > 1;
     }
 
     /**
