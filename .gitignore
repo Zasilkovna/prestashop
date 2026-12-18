@@ -2,6 +2,7 @@
 .DS_Store
 .phpcs-cache
 /.phpunit.cache/
+/.infection/
 /vendor/
 /packetery/views/js/write-test.js
 /packetery/packetery_error.log

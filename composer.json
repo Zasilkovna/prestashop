@@ -12,7 +12,8 @@
         "phpstan/extension-installer": "^1.4",
         "prestashop/php-dev-tools": "^5",
         "phpunit/phpunit": "^12",
-        "friendsofphp/php-cs-fixer": "^3"
+        "friendsofphp/php-cs-fixer": "^3",
+        "infection/infection": "^0.35"
     },
     "scripts": {
         "check:ec": "vendor/bin/ec .",
@@ -32,7 +33,8 @@
             "@fix:phpcbf",
             "@fix:phpcsfixer"
         ],
-        "test": "vendor/bin/phpunit"
+        "test": "vendor/bin/phpunit",
+        "test:mutation": "XDEBUG_MODE=coverage vendor/bin/infection --threads=max"
     },
     "autoload-dev": {
         "psr-4": {
@@ -46,7 +48,8 @@
         },
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": true,
-            "phpstan/extension-installer": true
+            "phpstan/extension-installer": true,
+            "infection/extension-installer": true
         }
     }
 }

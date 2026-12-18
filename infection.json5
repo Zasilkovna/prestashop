@@ -1,0 +1,19 @@
+{
+    "$schema": "vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": ["packetery/libs"]
+    },
+    "bootstrap": "tests/bootstrap.php",
+    "tmpDir": ".infection",
+    "logs": {
+        "html": ".infection/infection.html"
+    },
+    "mutators": {
+        "@default": true,
+        // Casts at the DB boundary only produce equivalent mutants with real data.
+        "@cast": false,
+        // Repository tests stub DbTools, so changes to the SQL string cannot be detected.
+        "Concat": { "ignore": ["Packetery\\*Repository"] },
+        "ConcatOperandRemoval": { "ignore": ["Packetery\\*Repository"] }
+    }
+}
